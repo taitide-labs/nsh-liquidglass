@@ -549,7 +549,7 @@ fn overlays_stage(slug: &str) -> AnyElement {
             .into_element(),
         _ => {
             let active = signal(false);
-            let progress = signal(0.45_f32);
+            let dir = signal(GlassSweepDirection::Top);
             view()
                 .w_full()
                 .h(px(340.0))
@@ -558,14 +558,31 @@ fn overlays_stage(slug: &str) -> AnyElement {
                 .justify_center()
                 .gap_3()
                 .child(
-                    glass_button_with("Toggle Sweep Preview")
-                        .icon(GlassIcon::Sparkles)
-                        .on_press(move || active.update(|v| *v = !*v)),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            glass_button_with("Run Sweep Wave")
+                                .icon(GlassIcon::Sparkles)
+                                .on_press(move || {
+                                    dir.set(GlassSweepDirection::Top);
+                                    active.set(true);
+                                }),
+                        )
+                        .child(
+                            glass_button_with("Left to Right")
+                                .tinted()
+                                .on_press(move || {
+                                    dir.set(GlassSweepDirection::Left);
+                                    active.set(true);
+                                }),
+                        ),
                 )
                 .child(
                     text(move || {
                         if active.get() {
-                            "Sweep shader active (press again to dismiss)"
+                            "120fps WGSL liquid sweep running..."
                         } else {
                             "Resting (screen_effect unmounted — 0 GPU cost)"
                         }
@@ -576,8 +593,8 @@ fn overlays_stage(slug: &str) -> AnyElement {
                 .child(
                     glass_sweep()
                         .active(move || active.get())
-                        .progress(move || progress.get())
-                        .direction(GlassSweepDirection::Top),
+                        .direction(move || dir.get())
+                        .on_complete(move || active.set(false)),
                 )
                 .into_element()
         }
@@ -633,21 +650,25 @@ pub fn render_stage(slug: &str) -> AnyElement {
         "checkbox" => view()
             .w_full()
             .h(px(340.0))
-            .flex_col()
             .items_center()
             .justify_center()
-            .gap_4()
             .child(
-                glass_checkbox()
-                    .default_checked(true)
-                    .label("Native WGSL shaders")
-                    .description("Render through Metal / Vulkan / WebGPU"),
-            )
-            .child(
-                glass_checkbox()
-                    .default_checked(false)
-                    .shape(GlassCheckboxShape::Circle)
-                    .label("Reduce motion"),
+                view()
+                    .flex_col()
+                    .items_start()
+                    .gap_4()
+                    .child(
+                        glass_checkbox()
+                            .default_checked(true)
+                            .label("Native WGSL shaders")
+                            .description("Render through Metal / Vulkan / WebGPU"),
+                    )
+                    .child(
+                        glass_checkbox()
+                            .default_checked(false)
+                            .shape(GlassCheckboxShape::Circle)
+                            .label("Reduce motion"),
+                    ),
             )
             .into_element(),
         "button-group" => view()

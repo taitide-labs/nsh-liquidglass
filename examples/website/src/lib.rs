@@ -7,7 +7,9 @@ use nsh_base::{button, theme};
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
-use nsh_liquidglass::{GlassIcon, accent_blue, glass_icon};
+use nsh_liquidglass::{
+    GlassIcon, GlassTempo, accent_blue, current_glass_tempo, glass_icon, set_glass_tempo,
+};
 
 use crate::catalog::{CATALOG, DocEntry, find_entry};
 use crate::stages::render_stage;
@@ -152,25 +154,64 @@ fn top_header(active_slug: Signal<SharedString>) -> impl IntoElement {
                 ),
         )
         .child(
-            button()
-                .w(px(34.0))
-                .h(px(34.0))
+            view()
+                .flex_row()
                 .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(hairline)
-                .accessibility_label("Toggle color scheme")
-                .on_press(|| {
-                    let next = if dark() {
-                        Appearance::Light
-                    } else {
-                        Appearance::Dark
-                    };
-                    set_color_scheme(next);
+                .gap_2()
+                .child({
+                    let quick = signal(matches!(current_glass_tempo(), GlassTempo::Quick));
+                    button()
+                        .h(px(32.0))
+                        .px_3()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(hairline)
+                        .accessibility_label("Toggle spring tempo")
+                        .on_press(move || {
+                            let next = !quick.get_untracked();
+                            quick.set(next);
+                            set_glass_tempo(if next {
+                                GlassTempo::Quick
+                            } else {
+                                GlassTempo::Default
+                            });
+                        })
+                        .child(
+                            text(move || {
+                                if quick.get() {
+                                    "Tempo: Quick"
+                                } else {
+                                    "Tempo: Default"
+                                }
+                            })
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().foreground),
+                        )
                 })
-                .child(when(dark, || glass_icon(GlassIcon::Sun, 16.0)))
-                .child(when(|| !dark(), || glass_icon(GlassIcon::Moon, 16.0))),
+                .child(
+                    button()
+                        .w(px(34.0))
+                        .h(px(34.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(hairline)
+                        .accessibility_label("Toggle color scheme")
+                        .on_press(|| {
+                            let next = if dark() {
+                                Appearance::Light
+                            } else {
+                                Appearance::Dark
+                            };
+                            set_color_scheme(next);
+                        })
+                        .child(when(dark, || glass_icon(GlassIcon::Sun, 16.0)))
+                        .child(when(|| !dark(), || glass_icon(GlassIcon::Moon, 16.0))),
+                ),
         )
 }
 
@@ -182,9 +223,9 @@ fn sidebar(active_slug: Signal<SharedString>) -> impl IntoElement {
         .border_color(hairline)
         .child(
             view()
-                .p_4()
+                .p_3()
                 .flex_col()
-                .gap_5()
+                .gap_3()
                 .child(
                     view()
                         .flex_col()
@@ -245,7 +286,7 @@ fn sidebar(active_slug: Signal<SharedString>) -> impl IntoElement {
                             button()
                                 .w_full()
                                 .px_2p5()
-                                .py_1p5()
+                                .py_1()
                                 .rounded_lg()
                                 .flex_row()
                                 .items_center()
