@@ -449,8 +449,8 @@ fn shade(uv: vec2f) -> vec4f {
     let signed_d = proj - front;
 
     let band = exp(-(signed_d * signed_d) / (width * width * 0.35));
-    let refract_uv = uv + dir * (band * 0.032);
-    let split = dir * (band * 0.008);
+    let refract_uv = uv + dir * (band * 0.048);
+    let split = dir * (band * 0.012);
 
     let r = sample_content(refract_uv + split).r;
     let g = sample_content(refract_uv).g;
@@ -458,8 +458,8 @@ fn shade(uv: vec2f) -> vec4f {
     let base = vec3f(r, g, b);
 
     let tint = cosine_band(clamp(signed_d / width * 0.5 + 0.5, 0.0, 1.0));
-    let lift = band * 0.32 * uniforms.palette_a.w;
-    let color = mix(base, tint, lift) + vec3f(band * 0.14 * uniforms.palette_b.w);
+    let lift = band * 0.46 * uniforms.palette_a.w;
+    let color = mix(base, tint, lift) + vec3f(band * 0.20 * uniforms.palette_b.w);
     return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 "#;

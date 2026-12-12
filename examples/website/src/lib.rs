@@ -113,7 +113,17 @@ fn top_header(active_slug: Signal<SharedString>) -> impl IntoElement {
                             text("Components")
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
+                                .text_color(move || {
+                                    let s = active_slug.get();
+                                    if s.as_ref() != "card"
+                                        && s.as_ref() != "tabs"
+                                        && s.as_ref() != "sweep"
+                                    {
+                                        theme().foreground
+                                    } else {
+                                        theme().muted_foreground
+                                    }
+                                }),
                         ),
                 )
                 .child(
@@ -125,7 +135,14 @@ fn top_header(active_slug: Signal<SharedString>) -> impl IntoElement {
                         .child(
                             text("Cards")
                                 .text_xs()
-                                .text_color(move || theme().muted_foreground),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || {
+                                    if active_slug.get().as_ref() == "card" {
+                                        theme().foreground
+                                    } else {
+                                        theme().muted_foreground
+                                    }
+                                }),
                         ),
                 )
                 .child(
@@ -137,7 +154,14 @@ fn top_header(active_slug: Signal<SharedString>) -> impl IntoElement {
                         .child(
                             text("Tabs")
                                 .text_xs()
-                                .text_color(move || theme().muted_foreground),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || {
+                                    if active_slug.get().as_ref() == "tabs" {
+                                        theme().foreground
+                                    } else {
+                                        theme().muted_foreground
+                                    }
+                                }),
                         ),
                 )
                 .child(
@@ -149,7 +173,14 @@ fn top_header(active_slug: Signal<SharedString>) -> impl IntoElement {
                         .child(
                             text("Sweep")
                                 .text_xs()
-                                .text_color(move || theme().muted_foreground),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || {
+                                    if active_slug.get().as_ref() == "sweep" {
+                                        theme().foreground
+                                    } else {
+                                        theme().muted_foreground
+                                    }
+                                }),
                         ),
                 ),
         )

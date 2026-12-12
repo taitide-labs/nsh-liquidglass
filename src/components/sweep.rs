@@ -2,7 +2,7 @@
 
 use nsh_core::{
     animation::Easing,
-    element::{Timing, reduce_motion},
+    element::{Timing, after_render, reduce_motion},
     prelude::*,
 };
 
@@ -49,8 +49,8 @@ pub struct GlassSweepProps {
     /// Sweep travel direction.
     #[prop(default)]
     pub direction: Prop<GlassSweepDirection>,
-    /// Duration of the wave sweep in milliseconds (`850.0` default).
-    #[prop(default = 850.0)]
+    /// Duration of the wave sweep in milliseconds (`900.0` default).
+    #[prop(default = 900.0)]
     pub duration_ms: Prop<f32>,
 }
 
@@ -68,22 +68,28 @@ pub fn GlassSweep(props: GlassSweepProps, cx: Scope<GlassSweepEvent>) -> impl In
     let progress = props.progress;
     let direction = props.direction;
     let duration_ms = props.duration_ms.get_untracked().max(120.0);
+    let wave_av = animated_value(0.0);
 
     when(
         move || active.get(),
         move || {
-            let wave_av = animated_value(0.0);
-            if reduce_motion() {
-                wave_av.set(1.0);
-                cx.emit(GlassSweepEvent::Complete);
-            } else {
-                let ms = duration_ms / current_glass_tempo().speed_scale();
-                let end = wave_av.timing_with(1.0, Timing::new(ms, Easing::EaseInOut));
-                spawn(async move {
-                    let _ = end.await;
+            wave_av.set(0.0);
+            after_render(move || {
+                if !active.get_untracked() {
+                    return;
+                }
+                if reduce_motion() {
+                    wave_av.set(1.0);
                     cx.emit(GlassSweepEvent::Complete);
-                });
-            }
+                } else {
+                    let ms = duration_ms / current_glass_tempo().speed_scale();
+                    let end = wave_av.timing_with(1.0, Timing::new(ms, Easing::EaseInOut));
+                    spawn(async move {
+                        let _ = end.await;
+                        cx.emit(GlassSweepEvent::Complete);
+                    });
+                }
+            });
 
             sweep_shader()
                 .map(|sh| {
@@ -91,16 +97,16 @@ pub fn GlassSweep(props: GlassSweepProps, cx: Scope<GlassSweepEvent>) -> impl In
                         .source(sh)
                         .uniform("sweep", move || {
                             let d = direction.get().vector();
-                            [d[0], d[1], progress.get().clamp(0.0, 1.0), 0.24]
+                            [d[0], d[1], progress.get().clamp(0.0, 1.0), 0.28]
                         })
                         .uniform("palette_a", move || {
                             if dark() {
-                                [0.16_f32, 0.22, 0.34, 0.9]
+                                [0.18_f32, 0.28, 0.48, 1.0]
                             } else {
-                                [0.84_f32, 0.89, 0.96, 0.9]
+                                [0.76_f32, 0.86, 0.98, 1.0]
                             }
                         })
-                        .uniform("palette_b", [0.18_f32, 0.24, 0.30, 0.78])
+                        .uniform("palette_b", [0.22_f32, 0.30, 0.42, 0.90])
                         .uniform("progress", &wave_av)
                         .into_element()
                 })

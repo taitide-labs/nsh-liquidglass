@@ -18,7 +18,12 @@ test("docs button page renders calibrated glass and handles press in light & dar
   await light.hover("Play");
   await light.drag("Play", { x: 24, y: 8 });
   await light.press("Play");
-  await light.waitFor("Pressed 1x");
+  await light.waitFor("Pause");
+  await light.waitFor("Clear · Pressed 1x");
+  await light.press("Tinted");
+  await light.waitFor("Tinted · Pressed 1x");
+  await light.press("Clear");
+  await light.waitFor("Clear · Pressed 1x");
   await light.screenshot(`${OUT}/website-button-light.png`);
 
   const dark = await open("..", {
@@ -90,9 +95,21 @@ test("temporal motion: tabs lens glide, action-button droplet merge, and sweep w
   });
   await sweep.waitFor("Run Sweep Wave");
   await sweep.press("Run Sweep Wave");
-  await wait(220);
+  await wait(240);
   await sweep.screenshot(`${OUT}/motion-sweep-mid.png`);
   await sweep.waitFor("Resting (screen_effect unmounted — 0 GPU cost)");
+
+  const grp = await open("..", {
+    width: 1320,
+    height: 860,
+    colorScheme: "light",
+    storage: { page: "button-group" },
+  });
+  await grp.waitFor("Edit");
+  await grp.press("Edit");
+  await grp.waitFor("Last action: edit");
+  await grp.press("Share");
+  await grp.waitFor("Last action: share");
 });
 
 test("layout & interaction verification: slider, switch, slide-to-confirm, input, search, checkbox", async () => {

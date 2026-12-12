@@ -86,6 +86,8 @@ fn card_pill_backdrop() -> impl IntoElement {
 
 fn button_stage() -> AnyElement {
     let plays = signal(0_u32);
+    let playing = signal(false);
+    let mode = signal(GlassMaterial::Clear);
     view()
         .relative()
         .w_full()
@@ -94,25 +96,85 @@ fn button_stage() -> AnyElement {
         .justify_center()
         .gap_5()
         .child(subtle_grid_backdrop())
-        .child(
-            glass_button_with("Play")
-                .icon(GlassIcon::Play)
+        .child(when(
+            move || mode.get() == GlassMaterial::Clear,
+            move || {
+                glass_button_with(move || {
+                    if playing.get() {
+                        SharedString::from("Pause")
+                    } else {
+                        SharedString::from("Play")
+                    }
+                })
+                .icon(move || {
+                    Some(if playing.get() {
+                        GlassIcon::Pause
+                    } else {
+                        GlassIcon::Play
+                    })
+                })
                 .clear()
                 .lg()
-                .on_press(move || plays.update(|n| *n += 1)),
-        )
+                .on_press(move || {
+                    playing.update(|p| *p = !*p);
+                    plays.update(|n| *n += 1);
+                })
+            },
+        ))
+        .child(when(
+            move || mode.get() == GlassMaterial::Tinted,
+            move || {
+                glass_button_with(move || {
+                    if playing.get() {
+                        SharedString::from("Pause")
+                    } else {
+                        SharedString::from("Play")
+                    }
+                })
+                .icon(move || {
+                    Some(if playing.get() {
+                        GlassIcon::Pause
+                    } else {
+                        GlassIcon::Play
+                    })
+                })
+                .tinted()
+                .lg()
+                .on_press(move || {
+                    playing.update(|p| *p = !*p);
+                    plays.update(|n| *n += 1);
+                })
+            },
+        ))
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .child(glass_button_with("Clear").clear().sm())
-                .child(glass_button_with("Tinted").tinted().sm())
                 .child(
-                    text(move || format!("Pressed {}x", plays.get()))
-                        .text_xs()
-                        .tabular_nums()
-                        .text_color(move || theme().muted_foreground),
+                    glass_button_with("Clear")
+                        .clear()
+                        .sm()
+                        .on_press(move || mode.set(GlassMaterial::Clear)),
+                )
+                .child(
+                    glass_button_with("Tinted")
+                        .tinted()
+                        .sm()
+                        .on_press(move || mode.set(GlassMaterial::Tinted)),
+                )
+                .child(
+                    text(move || {
+                        let m = match mode.get() {
+                            GlassMaterial::Clear => "Clear",
+                            GlassMaterial::Tinted => "Tinted",
+                            _ => "Glass",
+                        };
+                        format!("{m} · Pressed {}x", plays.get())
+                    })
+                    .text_xs()
+                    .tabular_nums()
+                    .text_color(move || theme().muted_foreground),
                 ),
         )
         .into_element()
@@ -400,7 +462,7 @@ fn popups_stage(slug: &str) -> AnyElement {
             .trigger_label("Inspect optics")
             .title("WGSL Optical Engine")
             .description(
-                "288-byte uniform buffer, 0 idle GPU frames, direct GPU backdrop sampling.",
+                "304-byte uniform buffer, 0 idle GPU frames, direct GPU backdrop sampling.",
             )
             .into_element(),
         _ => glass_menu()
@@ -495,7 +557,7 @@ fn overlays_stage(slug: &str) -> AnyElement {
         "toast" => {
             let toasts = signal(vec![
                 GlassToastItem::new("sync", "Shader compiled in 4.1ms")
-                    .with_description("288B uniform buffer · 120fps ready")
+                    .with_description("304B uniform buffer · 120fps ready")
                     .with_variant(GlassToastVariant::Success),
             ]);
             let next_id = signal(1_u32);
@@ -671,21 +733,32 @@ pub fn render_stage(slug: &str) -> AnyElement {
                     ),
             )
             .into_element(),
-        "button-group" => view()
-            .w_full()
-            .h(px(340.0))
-            .items_center()
-            .justify_center()
-            .child(
-                glass_button_group()
-                    .material(GlassMaterial::Tinted)
-                    .items(vec![
-                        GlassGroupItem::new("edit", "Edit").with_icon(GlassIcon::Edit),
-                        GlassGroupItem::new("share", "Share").with_icon(GlassIcon::Share),
-                        GlassGroupItem::new("star", "Star").with_icon(GlassIcon::Star),
-                    ]),
-            )
-            .into_element(),
+        "button-group" => {
+            let last_action = signal(SharedString::from("None"));
+            view()
+                .w_full()
+                .h(px(340.0))
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_4()
+                .child(
+                    glass_button_group()
+                        .material(GlassMaterial::Tinted)
+                        .items(vec![
+                            GlassGroupItem::new("edit", "Edit").with_icon(GlassIcon::Edit),
+                            GlassGroupItem::new("share", "Share").with_icon(GlassIcon::Share),
+                            GlassGroupItem::new("star", "Star").with_icon(GlassIcon::Star),
+                        ])
+                        .on_item_press(move |id: &SharedString| last_action.set(id.clone())),
+                )
+                .child(
+                    text(move || format!("Last action: {}", last_action.get()))
+                        .text_xs()
+                        .text_color(move || theme().muted_foreground),
+                )
+                .into_element()
+        }
         "input" => view()
             .w_full()
             .h(px(340.0))
@@ -697,19 +770,33 @@ pub fn render_stage(slug: &str) -> AnyElement {
                     .placeholder("Workspace name"),
             )
             .into_element(),
-        "search" => view()
-            .w_full()
-            .h(px(340.0))
-            .items_center()
-            .justify_center()
-            .child(glass_search().items(vec![
-                GlassSearchItem::new("button", "GlassButton", "Controls"),
-                GlassSearchItem::new("card", "GlassCard", "Surfaces"),
-                GlassSearchItem::new("tabs", "GlassTabs", "Navigation"),
-                GlassSearchItem::new("slider", "GlassSlider", "Controls"),
-                GlassSearchItem::new("dialog", "GlassDialog", "Overlays"),
-            ]))
-            .into_element(),
+        "search" => {
+            let picked = signal(SharedString::from("None"));
+            view()
+                .w_full()
+                .h(px(340.0))
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_4()
+                .child(
+                    glass_search()
+                        .items(vec![
+                            GlassSearchItem::new("button", "GlassButton", "Controls"),
+                            GlassSearchItem::new("card", "GlassCard", "Surfaces"),
+                            GlassSearchItem::new("tabs", "GlassTabs", "Navigation"),
+                            GlassSearchItem::new("slider", "GlassSlider", "Controls"),
+                            GlassSearchItem::new("dialog", "GlassDialog", "Overlays"),
+                        ])
+                        .on_select(move |id: &SharedString| picked.set(id.clone())),
+                )
+                .child(
+                    text(move || format!("Selected: {}", picked.get()))
+                        .text_xs()
+                        .text_color(move || theme().muted_foreground),
+                )
+                .into_element()
+        }
         "select" | "dropdown-menu" | "popover" | "menu" => popups_stage(slug),
         _ => overlays_stage(slug),
     }
