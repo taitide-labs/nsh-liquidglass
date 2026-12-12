@@ -437,22 +437,38 @@ fn slider_stage() -> AnyElement {
 fn popups_stage(slug: &str) -> AnyElement {
     let chosen = signal(SharedString::from("None"));
     let content = match slug {
-        "select" => glass_select()
-            .label("Render backend")
-            .placeholder("Select backend")
-            .options(vec![
-                GlassSelectOption::new("metal", "Metal (macOS / iOS)"),
-                GlassSelectOption::new("vulkan", "Vulkan (Linux / Android)"),
-                GlassSelectOption::new("webgl", "WebGL2 (Web)"),
-            ])
-            .on_value_change(move |v: &SharedString| chosen.set(v.clone()))
+        "select" => view()
+            .flex_col()
+            .items_start()
+            .gap_1p5()
+            .child(
+                text("Delivery")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .px_1()
+                    .text_color(move || theme().muted_foreground),
+            )
+            .child(
+                glass_select()
+                    .label("Delivery")
+                    .placeholder("Choose a speed")
+                    .options(vec![
+                        GlassSelectOption::new("standard", "Standard"),
+                        GlassSelectOption::new("express", "Express"),
+                        GlassSelectOption::new("same-day", "Same day"),
+                        GlassSelectOption::new("pickup", "Pickup (closed today)").disabled(),
+                    ])
+                    .on_value_change(move |v: &SharedString| chosen.set(v.clone())),
+            )
             .into_element(),
         "dropdown-menu" => glass_dropdown_menu()
-            .trigger_label("Actions")
+            .trigger_label("Options")
             .items(vec![
-                GlassDropdownEntry::new("duplicate", "Duplicate"),
-                GlassDropdownEntry::new("share", "Share link"),
+                GlassDropdownEntry::new("rename", "Rename").with_icon(GlassIcon::Edit),
+                GlassDropdownEntry::new("duplicate", "Duplicate").with_icon(GlassIcon::Copy),
+                GlassDropdownEntry::new("share", "Share").with_icon(GlassIcon::Share),
                 GlassDropdownEntry::new("delete", "Delete")
+                    .with_icon(GlassIcon::Trash)
                     .destructive()
                     .with_separator(),
             ])
@@ -466,15 +482,15 @@ fn popups_stage(slug: &str) -> AnyElement {
             )
             .into_element(),
         _ => glass_menu()
-            .trigger_label("File menu")
+            .trigger_label("More")
             .items(vec![
-                GlassMenuItemData::new("copy", "Copy")
-                    .with_icon(GlassIcon::Copy)
-                    .with_shortcut("⌘C"),
-                GlassMenuItemData::new("edit", "Edit")
-                    .with_icon(GlassIcon::Edit)
-                    .with_shortcut("⌘E"),
-                GlassMenuItemData::new("trash", "Move to Trash")
+                GlassMenuItemData::new("save", "Save to library").with_icon(GlassIcon::Heart),
+                GlassMenuItemData::new("share", "Share").with_icon(GlassIcon::Share),
+                GlassMenuItemData::new("download", "Download")
+                    .with_icon(GlassIcon::ExternalLink)
+                    .with_shortcut("⌘D"),
+                GlassMenuItemData::new("move", "Move to").with_icon(GlassIcon::Folder),
+                GlassMenuItemData::new("delete", "Delete")
                     .with_icon(GlassIcon::Trash)
                     .destructive()
                     .with_separator(),
@@ -484,12 +500,14 @@ fn popups_stage(slug: &str) -> AnyElement {
     };
 
     view()
+        .relative()
         .w_full()
         .h(px(340.0))
         .flex_col()
         .items_center()
         .justify_center()
         .gap_4()
+        .child(subtle_grid_backdrop())
         .child(content)
         .child(
             text(move || format!("Last selection: {}", chosen.get()))
@@ -555,33 +573,83 @@ fn overlays_stage(slug: &str) -> AnyElement {
             )
             .into_element(),
         "toast" => {
-            let toasts = signal(vec![
-                GlassToastItem::new("sync", "Shader compiled in 4.1ms")
-                    .with_description("304B uniform buffer · 120fps ready")
-                    .with_variant(GlassToastVariant::Success),
-            ]);
-            let next_id = signal(1_u32);
+            let toasts = signal(Vec::<GlassToastItem>::new());
+            let next_id = signal(0_usize);
+            let news = [
+                ("Event created", "Friday, June 12 at 10:00", GlassToastVariant::Default),
+                ("Message sent", "To the whole design team", GlassToastVariant::Success),
+                ("Hollis joined the board", "They can edit the launch plan", GlassToastVariant::Default),
+                ("Invoice sent", "Inès Moreau · $240.00", GlassToastVariant::Success),
+            ];
             view()
+                .relative()
                 .w_full()
                 .h(px(340.0))
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap_4()
-                .child(glass_button_with("Send Toast").on_press(move || {
-                    let id = next_id.get_untracked();
-                    next_id.set(id + 1);
-                    toasts.update(|list| {
-                        list.push(
-                            GlassToastItem::new(
-                                format!("t-{id}"),
-                                format!("Notification #{id}"),
-                            )
-                            .with_description("Arrived with frosted glass optics")
-                            .with_variant(GlassToastVariant::Default),
-                        );
-                    });
-                }))
+                .child(subtle_grid_backdrop())
+                .child(
+                    glass_button_with("Notify")
+                        .icon(GlassIcon::Bell)
+                        .lg()
+                        .on_press(move || {
+                            let idx = next_id.get_untracked();
+                            next_id.set(idx + 1);
+                            let (title, desc, variant) = news[idx % news.len()];
+                            toasts.update(|list| {
+                                list.push(
+                                    GlassToastItem::new(format!("news-{idx}"), title)
+                                        .with_description(desc)
+                                        .with_variant(variant),
+                                );
+                            });
+                        }),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(glass_button_with("Success").sm().on_press(move || {
+                            let idx = next_id.get_untracked();
+                            next_id.set(idx + 1);
+                            toasts.update(|list| {
+                                list.push(
+                                    GlassToastItem::new(format!("ok-{idx}"), "Changes saved")
+                                        .with_variant(GlassToastVariant::Success),
+                                );
+                            });
+                        }))
+                        .child(glass_button_with("Warning").sm().on_press(move || {
+                            let idx = next_id.get_untracked();
+                            next_id.set(idx + 1);
+                            toasts.update(|list| {
+                                list.push(
+                                    GlassToastItem::new(
+                                        format!("warn-{idx}"),
+                                        "Storage is almost full",
+                                    )
+                                    .with_variant(GlassToastVariant::Warning),
+                                );
+                            });
+                        }))
+                        .child(glass_button_with("Error").sm().on_press(move || {
+                            let idx = next_id.get_untracked();
+                            next_id.set(idx + 1);
+                            toasts.update(|list| {
+                                list.push(
+                                    GlassToastItem::new(
+                                        format!("err-{idx}"),
+                                        "Changes not saved",
+                                    )
+                                    .with_description("You are offline. Reconnect, then try again.")
+                                    .with_variant(GlassToastVariant::Error),
+                                );
+                            });
+                        })),
+                )
                 .child(
                     glass_toaster()
                         .toasts(move || toasts.get())
@@ -610,53 +678,73 @@ fn overlays_stage(slug: &str) -> AnyElement {
             ]))
             .into_element(),
         _ => {
-            let active = signal(false);
-            let dir = signal(GlassSweepDirection::Top);
+            let paid = signal(false);
+            let sweep_active = signal(false);
             view()
+                .relative()
                 .w_full()
                 .h(px(340.0))
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap_3()
+                .gap_5()
+                .child(subtle_grid_backdrop())
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            glass_button_with("Run Sweep Wave")
-                                .icon(GlassIcon::Sparkles)
-                                .on_press(move || {
-                                    dir.set(GlassSweepDirection::Top);
-                                    active.set(true);
-                                }),
-                        )
-                        .child(
-                            glass_button_with("Left to Right")
-                                .tinted()
-                                .on_press(move || {
-                                    dir.set(GlassSweepDirection::Left);
-                                    active.set(true);
-                                }),
-                        ),
+                    text(move || if paid.get() { "Paid" } else { "$48.00" })
+                        .text_size(px(36.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums()
+                        .text_color(move || theme().foreground),
                 )
                 .child(
-                    text(move || {
-                        if active.get() {
-                            "120fps WGSL liquid sweep running..."
-                        } else {
-                            "Resting (screen_effect unmounted — 0 GPU cost)"
-                        }
-                    })
-                    .text_xs()
-                    .text_color(move || theme().muted_foreground),
+                    glass_action_button()
+                        .label("Pay now")
+                        .pending_label("Paying")
+                        .success_label("Paid")
+                        .icon(GlassIcon::ArrowUp)
+                        .material(GlassMaterial::Tinted)
+                        .dark_tint(true)
+                        .success_green(true)
+                        .size(GlassSize::Lg)
+                        .on_action(move || {
+                            if !paid.get_untracked() {
+                                paid.set(true);
+                                sweep_active.set(true);
+                            }
+                        }),
                 )
+                .child(when(
+                    move || !paid.get(),
+                    || {
+                        text("Two tickets, Friday at 20:00")
+                            .text_sm()
+                            .text_color(move || theme().muted_foreground)
+                    },
+                ))
+                .child(when(
+                    move || paid.get(),
+                    move || {
+                        nsh_base::button()
+                            .px_3()
+                            .py_1()
+                            .rounded_full()
+                            .on_press(move || {
+                                paid.set(false);
+                                sweep_active.set(false);
+                            })
+                            .child(
+                                text("Back to the order")
+                                    .text_sm()
+                                    .text_color(move || theme().muted_foreground),
+                            )
+                    },
+                ))
                 .child(
                     glass_sweep()
-                        .active(move || active.get())
-                        .direction(move || dir.get())
-                        .on_complete(move || active.set(false)),
+                        .active(move || sweep_active.get())
+                        .direction(GlassSweepDirection::Top)
+                        .green(true)
+                        .on_complete(move || sweep_active.set(false)),
                 )
                 .into_element()
         }
@@ -670,11 +758,16 @@ pub fn render_stage(slug: &str) -> AnyElement {
         "action-button" => view()
             .w_full()
             .h(px(340.0))
+            .flex_col()
             .items_center()
             .justify_center()
+            .gap_4()
             .child(
                 glass_action_button()
-                    .label("Deploy build")
+                    .label("Deploy to production")
+                    .pending_label("Deploying")
+                    .success_label("Deployed")
+                    .material(GlassMaterial::Tinted)
                     .size(GlassSize::Lg),
             )
             .into_element(),

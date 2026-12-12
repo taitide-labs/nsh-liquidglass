@@ -79,12 +79,10 @@ test("temporal motion: tabs lens glide, action-button droplet merge, and sweep w
     colorScheme: "light",
     storage: { page: "action-button" },
   });
-  await action.waitFor("Deploy build");
+  await action.waitFor("Deploy to production");
   await action.screenshot(`${OUT}/motion-action-idle.png`);
-  await action.press("Deploy build");
-  await wait(80);
-  await action.screenshot(`${OUT}/motion-action-pending.png`);
-  await action.waitFor("Done");
+  await action.press("Deploy to production");
+  await action.waitFor("Deployed");
   await action.screenshot(`${OUT}/motion-action-success.png`);
 
   const sweep = await open("..", {
@@ -93,11 +91,30 @@ test("temporal motion: tabs lens glide, action-button droplet merge, and sweep w
     colorScheme: "light",
     storage: { page: "sweep" },
   });
-  await sweep.waitFor("Run Sweep Wave");
-  await sweep.press("Run Sweep Wave");
-  await wait(240);
-  await sweep.screenshot(`${OUT}/motion-sweep-mid.png`);
-  await sweep.waitFor("Resting (screen_effect unmounted — 0 GPU cost)");
+  await sweep.waitFor("$48.00");
+  await sweep.waitFor("Pay now");
+  await sweep.screenshot(`${OUT}/official-pay-idle.png`);
+  await sweep.press("Pay now");
+  await sweep.waitFor("Paid");
+  await sweep.waitFor("Back to the order");
+  await sweep.screenshot(`${OUT}/official-pay-paid.png`);
+  await sweep.press("Back to the order");
+  await sweep.waitFor("$48.00");
+
+  const toast = await open("..", {
+    width: 1320,
+    height: 860,
+    colorScheme: "light",
+    storage: { page: "toast" },
+  });
+  await toast.waitFor("Notify");
+  await toast.press("Notify");
+  await toast.waitFor("Event created");
+  await toast.press("Notify");
+  await toast.waitFor("Message sent");
+  await toast.press("Success");
+  await toast.waitFor("Changes saved");
+  await toast.screenshot(`${OUT}/official-toast-open.png`);
 
   const grp = await open("..", {
     width: 1320,
@@ -178,18 +195,45 @@ test("layout & interaction verification: slider, switch, slide-to-confirm, input
   await cb.screenshot(`${OUT}/website-checkbox-light.png`);
 });
 
-test("popups, menus, and dialog open and respond on real macOS", async () => {
+test("all glass dropdowns (select, dropdown-menu, menu), popover, and dialog render Liquid Glass on real macOS", async () => {
   const sel = await open("..", {
     width: 1320,
     height: 860,
     colorScheme: "light",
     storage: { page: "select" },
   });
-  await sel.waitFor("Select backend");
-  await sel.press("Select backend");
-  await sel.waitFor("Metal (macOS / iOS)");
-  await sel.press("Metal (macOS / iOS)");
-  await sel.waitFor("Last selection: metal");
+  await sel.waitFor("Choose a speed");
+  await sel.press("Choose a speed");
+  await sel.waitFor("Express");
+  await sel.screenshot(`${OUT}/glass-select-open.png`);
+  await sel.press("Express");
+  await sel.waitFor("Last selection: express");
+
+  const dd = await open("..", {
+    width: 1320,
+    height: 860,
+    colorScheme: "light",
+    storage: { page: "dropdown-menu" },
+  });
+  await dd.waitFor("Options");
+  await dd.press("Options");
+  await dd.waitFor("Duplicate");
+  await dd.screenshot(`${OUT}/glass-dropdown-open.png`);
+  await dd.press("Duplicate");
+  await dd.waitFor("Last selection: duplicate");
+
+  const mn = await open("..", {
+    width: 1320,
+    height: 860,
+    colorScheme: "light",
+    storage: { page: "menu" },
+  });
+  await mn.waitFor("More");
+  await mn.press("More");
+  await mn.waitFor("Save to library");
+  await mn.screenshot(`${OUT}/glass-menu-open.png`);
+  await mn.press("Download");
+  await mn.waitFor("Last selection: download");
 
   const pop = await open("..", {
     width: 1320,
