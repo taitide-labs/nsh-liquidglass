@@ -1,0 +1,71 @@
+{
+  "viewport": { "width": 1320, "height": 860 },
+  "stageCrop": { "x0": 0.22, "y0": 0.32, "x1": 0.80, "y1": 0.86 },
+  "colorAssertions": [
+    {
+      "name": "Pay now idle has obsidian dark glass pill",
+      "file": "official-pay-idle.png",
+      "rule": "dark_pixels",
+      "minPixels": 1800
+    },
+    {
+      "name": "Pay now success turns vivid Apple Pay green (#30d158)",
+      "file": "official-pay-paid.png",
+      "rule": "vivid_green",
+      "minPixels": 1800
+    },
+    {
+      "name": "Dropdown Menu open state shows destructive red Delete",
+      "file": "glass-dropdown-open.png",
+      "rule": "vivid_red",
+      "minPixels": 40
+    },
+    {
+      "name": "Menu open state shows destructive red Delete",
+      "file": "glass-menu-open.png",
+      "rule": "vivid_red",
+      "minPixels": 40
+    }
+  ],
+  "motionPairs": [
+    {
+      "name": "Tabs glass lens glides from Week to Month",
+      "before": "motion-tabs-t0.png",
+      "after": "website-tabs-light.png",
+      "minStageDelta": 0.002
+    },
+    {
+      "name": "Action Button droplet merges into Deployed pill",
+      "before": "motion-action-idle.png",
+      "after": "motion-action-success.png",
+      "minStageDelta": 0.0025
+    },
+    {
+      "name": "Payment transitions from $48.00 Pay now to green Paid",
+      "before": "official-pay-idle.png",
+      "after": "official-pay-paid.png",
+      "minStageDelta": 0.008
+    }
+  ],
+  "requiredCaptures": [
+    "website-button-light.png",
+    "website-button-dark.png",
+    "website-card-light.png",
+    "website-card-dark.png",
+    "website-tabs-light.png",
+    "website-switch-light.png",
+    "website-slider-light.png",
+    "website-slide-to-confirm-light.png",
+    "website-input-light.png",
+    "website-search-light.png",
+    "website-checkbox-light.png",
+    "glass-select-open.png",
+    "glass-dropdown-open.png",
+    "glass-menu-open.png",
+    "website-popover-light.png",
+    "website-dialog-light.png",
+    "official-pay-idle.png",
+    "official-pay-paid.png",
+    "official-toast-open.png"
+  ]
+}
