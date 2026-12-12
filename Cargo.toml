@@ -1,0 +1,71 @@
+[package]
+name = "nsh-liquidglass"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/taitide-labs/nsh-liquidglass"
+description = "Cross-platform 120fps Liquid Glass UI components for Native Shell (NSH)"
+keywords = ["nshm", "liquid-glass", "shader", "ui", "nsh"]
+categories = ["gui", "rendering"]
+
+[dependencies]
+nsh-base = { version = "0.9.0", default-features = false }
+nsh-core = { version = "0.9.0", default-features = false, features = ["shader"] }
+
+[dev-dependencies]
+nsh-engine = { version = "0.9.0", default-features = false }
+nsh-testing = { version = "0.9.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+let_underscore_drop = "deny"
+
+[lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+unwrap_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+let_underscore_must_use = "deny"
+let_underscore_future = "deny"
+panic_in_result_fn = "deny"
+fallible_impl_from = "deny"
+
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+wildcard_enum_match_arm = "deny"
+large_futures = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+disallowed_types = "deny"
+disallowed_methods = "deny"
+disallowed_macros = "deny"
+disallowed_fields = "deny"
+disallowed_names = "deny"
+
+cognitive_complexity = "deny"
+too_many_lines = "deny"
+needless_pass_by_value = "deny"
+cloned_instead_of_copied = "deny"
+clone_on_ref_ptr = "deny"
+mod_module_files = "forbid"
+tests_outside_test_module = "forbid"
+inline_modules = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true
