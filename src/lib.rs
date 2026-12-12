@@ -85,7 +85,8 @@ pub use components::slider::{
     snap_slider_value,
 };
 pub use components::sweep::{
-    GlassSweep, GlassSweepDirection, GlassSweepElement, GlassSweepProps, glass_sweep,
+    GlassSweep, GlassSweepDirection, GlassSweepElement, GlassSweepEvent, GlassSweepProps,
+    glass_sweep,
 };
 pub use components::switch::{
     GlassSwitch, GlassSwitchElement, GlassSwitchEvent, GlassSwitchProps, glass_switch,
@@ -99,10 +100,13 @@ pub use components::toast::{
 };
 pub use icon::{GlassIcon, glass_icon, glass_icon_colored};
 pub use layer::{
-    GlassDynamicState, GlassLayer, GlassLayerElement, GlassLayerProps, GlassSurfaceConfig,
-    glass_layer, glass_surface,
+    GlassAnimatedUniforms, GlassDynamicState, GlassLayer, GlassLayerElement, GlassLayerProps,
+    GlassSurfaceConfig, glass_layer, glass_surface,
 };
-pub use physics::{PullDisplacement, SpringConfig, SpringState, compute_pull, lerp, smoothstep};
+pub use physics::{
+    PullDisplacement, SpringConfig, SpringState, animate_spring, animate_timing, compute_pull,
+    current_glass_tempo, lerp, set_glass_tempo, smoothstep,
+};
 pub use shader::{
     GATHER_WGSL, LENS_WGSL, SWEEP_WGSL, compile_gather_shader, compile_lens_shader,
     compile_sweep_shader, gather_shader, lens_shader, sweep_shader,

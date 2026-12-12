@@ -1,9 +1,18 @@
-//! `GlassSwitch` — on/off toggle whose pill knob is a curved bezel Liquid Glass lens.
+//! `GlassSwitch` — on/off toggle whose bezel glass knob glides on a native 120fps spring,
+//! clearing into a magnifying refracting lens while in flight and supporting direct drag.
 
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
+use nsh_core::{
+    TransformKind,
+    animation::{Easing, Extrapolate, Output},
+    element::{Animation, Interpolation, PanEvent, Timing, reduce_motion},
+    prelude::*,
+};
 
-use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::layer::{
+    GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
+};
+use crate::physics::{animate_spring, springs};
 use crate::state::Controllable;
 use crate::tokens::{GlassSize, accent_blue};
 
@@ -45,65 +54,147 @@ fn switch_dims(size: GlassSize) -> (f32, f32, f32, f32) {
     }
 }
 
-/// On/off toggle with a curved-bezel glass thumb that clears while pressed.
+/// On/off toggle with a spring-sliding bezel glass thumb that clears while moving.
 #[component]
 pub fn GlassSwitch(props: GlassSwitchProps, cx: Scope<GlassSwitchEvent>) -> impl IntoElement {
-    let state = Controllable::new(props.checked, props.default_checked.get_untracked());
+    let initial = props.default_checked.get_untracked();
+    let state = Controllable::new(props.checked, initial);
     let (track_w, track_h, knob_w, knob_h) = switch_dims(props.size.get_untracked());
     let pad = (track_h - knob_h) * 0.5;
-    let travel = track_w - knob_w - pad * 2.0;
+    let travel = (track_w - knob_w - pad * 2.0).max(1.0);
 
-    let pressing = signal(false);
     let active_color = props.color.get_untracked().unwrap_or_else(accent_blue);
     let disabled_prop = props.disabled;
     let label_prop = props.label;
     let desc_prop = props.description;
 
-    let knob_cfg = GlassSurfaceConfig::bezel_knob(0.96);
-    let dynamic = move || GlassDynamicState {
-        frost_override: Some(if pressing.get() { 0.14 } else { 0.96 }),
-        ..GlassDynamicState::default()
-    };
+    let knob_x = animated_value(if state.get_untracked() { travel } else { 0.0 });
+    let clamped_x = knob_x.interpolate_with(
+        &[0.0, travel],
+        Output::Numbers(vec![0.0, travel]),
+        Interpolation::extrapolate(Extrapolate::Clamp),
+    );
+    let clear_av = animated_value(0.0);
+    let scale_x = animated_value(1.0);
 
-    let track = button()
+    let flight_clear = Animation::sequence([
+        Animation::timing(&clear_av, 1.0, Timing::new(75.0, Easing::EaseOut)),
+        Animation::timing(&clear_av, 0.0, Timing::new(230.0, Easing::EaseInOut)),
+    ]);
+    let flight_stretch = Animation::sequence([
+        Animation::timing(&scale_x, 1.18, Timing::new(80.0, Easing::EaseOut)),
+        Animation::spring(&scale_x, 1.0, springs::SLIDE.to_nsh_spring(None)),
+    ]);
+
+    let knob_cfg = GlassSurfaceConfig::bezel_knob(0.96);
+
+    let track = view()
         .relative()
         .w(px(track_w))
         .h(px(track_h))
-        .rounded_full()
-        .role(AccessibilityRole::Switch)
-        .accessibility_label(move || {
-            label_prop
-                .get()
-                .unwrap_or_else(|| SharedString::from("Toggle"))
+        .pan_values(Some(&knob_x), None)
+        .pan_enabled(move || !disabled_prop.get())
+        .on_pan_start(move |_: &PanEvent| {
+            animate_spring(&clear_av, 1.0, springs::PRESS, None);
+            animate_spring(&scale_x, 1.18, springs::PRESS, None);
         })
-        .selected(move || state.get())
-        .disabled(move || disabled_prop.get())
-        .disabled_style(|s| s.opacity(0.45))
-        .bg(move || {
-            if state.get() {
-                active_color
-            } else if dark() {
-                hsla(0.0, 0.0, 1.0, 0.22)
+        .on_pan_end(move |ev: &PanEvent| {
+            animate_spring(&clear_av, 0.0, springs::SLIDE, None);
+            animate_spring(&scale_x, 1.0, springs::SLIDE, None);
+            let pos = ev
+                .value_x
+                .unwrap_or_else(|| {
+                    let base = if state.get_untracked() { travel } else { 0.0 };
+                    base + ev.translation.x.0
+                })
+                .clamp(0.0, travel);
+            let next_checked = if ev.cancelled {
+                state.get_untracked()
             } else {
-                hsla(0.0, 0.0, 0.48, 0.28)
+                pos >= travel * 0.5
+            };
+            let applied = state.set(next_checked);
+            animate_spring(
+                &knob_x,
+                if applied { travel } else { 0.0 },
+                springs::SLIDE,
+                Some(ev.velocity_x * 0.2),
+            );
+            if !ev.cancelled {
+                cx.emit(GlassSwitchEvent::CheckedChange(applied));
             }
         })
-        .on_press_down(move || pressing.set(true))
-        .on_press_up(move || pressing.set(false))
-        .on_press(move || {
-            pressing.set(false);
-            let next = state.set(!state.get_untracked());
-            cx.emit(GlassSwitchEvent::CheckedChange(next));
-        })
         .child(
-            view()
+            button()
                 .relative()
-                .w(px(knob_w))
-                .h(px(knob_h))
-                .mt(px(pad))
-                .ml(move || px(if state.get() { pad + travel } else { pad }))
+                .w(px(track_w))
+                .h(px(track_h))
                 .rounded_full()
-                .child(glass_shader_backdrop(knob_cfg, dynamic)),
+                .role(AccessibilityRole::Switch)
+                .focus_visible(|s| {
+                    s.outline(px(2.0))
+                        .outline_offset(px(2.0))
+                        .outline_color(move || theme().ring)
+                })
+                .accessibility_label(move || {
+                    label_prop
+                        .get()
+                        .unwrap_or_else(|| SharedString::from("Toggle"))
+                })
+                .selected(move || state.get())
+                .disabled(move || disabled_prop.get())
+                .disabled_style(|s| s.opacity(0.45))
+                .bg(move || {
+                    if state.get() {
+                        active_color
+                    } else if dark() {
+                        hsla(0.0, 0.0, 1.0, 0.22)
+                    } else {
+                        hsla(0.0, 0.0, 0.48, 0.28)
+                    }
+                })
+                .on_press_down(move || {
+                    animate_spring(&clear_av, 1.0, springs::PRESS, None);
+                    animate_spring(&scale_x, 1.15, springs::PRESS, None);
+                })
+                .on_press_up(move || {
+                    animate_spring(&clear_av, 0.0, springs::SLIDE, None);
+                    animate_spring(&scale_x, 1.0, springs::SLIDE, None);
+                })
+                .on_press(move || {
+                    let next = state.set(!state.get_untracked());
+                    animate_spring(
+                        &knob_x,
+                        if next { travel } else { 0.0 },
+                        springs::SLIDE,
+                        None,
+                    );
+                    if !reduce_motion() {
+                        drop(flight_clear.start());
+                        drop(flight_stretch.start());
+                    }
+                    cx.emit(GlassSwitchEvent::CheckedChange(next));
+                })
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(pad))
+                        .left(px(pad))
+                        .w(px(knob_w))
+                        .h(px(knob_h))
+                        .rounded_full()
+                        .pointer_events(PointerEvents::None)
+                        .bind_translate_x(&clamped_x)
+                        .bind_transform(TransformKind::ScaleX, &scale_x)
+                        .child(glass_shader_backdrop_animated(
+                            knob_cfg,
+                            GlassDynamicState::default,
+                            GlassAnimatedUniforms {
+                                clear: Some(clear_av),
+                                ..GlassAnimatedUniforms::default()
+                            },
+                        )),
+                ),
         );
 
     view()

@@ -36,6 +36,10 @@ struct Uniforms {
     drop3: vec4f,
     blob: vec4f,
     blob_shape: vec4f,
+    anim_glow: f32,
+    anim_clear: f32,
+    anim_merge: f32,
+    anim_mirror: f32,
 }
 
 fn dim1(k: f32) -> f32 {
@@ -59,22 +63,33 @@ fn melt(a: f32, b: f32, k: f32) -> f32 {
 }
 
 fn body_sdf(p: vec2f, half: vec2f) -> f32 {
-    var d = round_rect(p - vec2f(uniforms.shape.z, 0.0), half, uniforms.shape.x);
+    let body_center = vec2f(uniforms.shape.z, 0.0);
+    var d = round_rect(p - body_center, half, uniforms.shape.x);
+    let merge_t = clamp(uniforms.anim_merge, 0.0, 1.0);
+    let bridge_boost = 4.0 * merge_t * (1.0 - merge_t) * 7.5;
     if (uniforms.drop0.z > 0.0) {
-        let c0 = length(p - uniforms.drop0.xy) - uniforms.drop0.z;
-        d = melt(c0, d, uniforms.drop0.w);
+        let pos0 = mix(uniforms.drop0.xy, body_center + vec2f(half.x * 0.5, 0.0), merge_t);
+        let rad0 = uniforms.drop0.z * (1.0 - 0.18 * merge_t);
+        let c0 = length(p - pos0) - rad0;
+        d = melt(c0, d, uniforms.drop0.w + bridge_boost);
     }
     if (uniforms.drop1.z > 0.0) {
-        let c1 = length(p - uniforms.drop1.xy) - uniforms.drop1.z;
-        d = melt(c1, d, uniforms.drop1.w);
+        let pos1 = mix(uniforms.drop1.xy, body_center + vec2f(half.x * 0.35, 0.0), merge_t);
+        let rad1 = uniforms.drop1.z * (1.0 - 0.25 * merge_t);
+        let c1 = length(p - pos1) - rad1;
+        d = melt(c1, d, uniforms.drop1.w + bridge_boost);
     }
     if (uniforms.drop2.z > 0.0) {
-        let c2 = length(p - uniforms.drop2.xy) - uniforms.drop2.z;
-        d = melt(c2, d, uniforms.drop2.w);
+        let pos2 = mix(uniforms.drop2.xy, body_center + vec2f(half.x * 0.2, 0.0), merge_t);
+        let rad2 = uniforms.drop2.z * (1.0 - 0.35 * merge_t);
+        let c2 = length(p - pos2) - rad2;
+        d = melt(c2, d, uniforms.drop2.w + bridge_boost);
     }
     if (uniforms.drop3.z > 0.0) {
-        let c3 = length(p - uniforms.drop3.xy) - uniforms.drop3.z;
-        d = melt(c3, d, uniforms.drop3.w);
+        let pos3 = mix(uniforms.drop3.xy, body_center, merge_t);
+        let rad3 = uniforms.drop3.z * (1.0 - 0.45 * merge_t);
+        let c3 = length(p - pos3) - rad3;
+        d = melt(c3, d, uniforms.drop3.w + bridge_boost);
     }
     if (uniforms.blob_shape.y > 0.0) {
         var k = uniforms.blob_shape.y;
@@ -182,7 +197,11 @@ fn shade(uv: vec2f) -> vec4f {
     let local = pt - canvas_half;
     let scale = max(min(glass_size.x, glass_size.y) / 120.0, 0.25);
     let device_px = 1.0 / max(nsh.scale, 1.0);
-    let bevel = max(uniforms.shape.y, 1.0);
+    let bevel = clamp(uniforms.shape.y * scale, 1.5, min(half.x, half.y));
+    let clear_t = clamp(uniforms.anim_clear, 0.0, 1.0);
+    let dyn_refract = uniforms.optics.x * (1.0 + 0.55 * clear_t);
+    let dyn_magnify = uniforms.optics.y + 0.16 * clear_t;
+    let dyn_disp = uniforms.optics.z * (1.0 + 0.65 * clear_t);
 
     let dist = body_sdf(local, half);
     let ny = local.y / max(half.y, 1.0);
@@ -227,12 +246,14 @@ fn shade(uv: vec2f) -> vec4f {
 
     if (textured > 0.5 && mode > 0.5 && mode < 1.5) {
         let bx = clamp(-dist / bevel, 0.0, 1.0);
-        let pull = uniforms.optics.x * (1.0 - sqrt(max((2.0 - bx) * bx, 0.0)));
-        let zoom = max(1.0 + uniforms.optics.y, 0.5);
+        let pull = dyn_refract * (1.0 - sqrt(max((2.0 - bx) * bx, 0.0)));
+        let zoom = max(1.0 + dyn_magnify, 0.5);
         let base_pt = vec2f(uniforms.shape.z, 0.0) + (local - vec2f(uniforms.shape.z, 0.0)) / zoom - dir * pull;
-        let spread = dir * pull * uniforms.optics.z;
-        if (frost_blur > 0.0) {
-            glass = frosted_spiral(base_pt, canvas_half, frost_blur);
+        let spread = dir * pull * dyn_disp;
+        if (frost_blur > 0.0 && clear_t < 0.85) {
+            let fr = frosted_spiral(base_pt, canvas_half, frost_blur);
+            let sharp = bezel_seven_tap(base_pt, spread, canvas_half);
+            glass = mix(fr, sharp, clear_t);
         } else if (dot(spread, spread) >= 0.04) {
             glass = bezel_seven_tap(base_pt, spread, canvas_half);
         } else {
@@ -242,25 +263,22 @@ fn shade(uv: vec2f) -> vec4f {
         if (frost_blur > 0.0) {
             let fr = frosted_radial(local, dist, half, canvas_half, frost_blur);
             if (frost_mix < 0.999) {
-                let sharp = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, canvas_half);
+                let sharp = bent_rgb(local, radial_bend(local, dist, half), dyn_disp * 0.35, canvas_half);
                 glass = mix(sharp, fr, frost_mix);
             } else {
                 glass = fr;
             }
         } else {
-            glass = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, canvas_half);
+            glass = bent_rgb(local, radial_bend(local, dist, half), dyn_disp * 0.35, canvas_half);
         }
     } else if (textured > 0.5) {
-        let magnified = local / (uniforms.optics.y * h + 1.0);
-        let bend = -dir * uniforms.optics.x * pow(edge, bend_curve);
-        let split = uniforms.optics.z * 0.35;
-        if (frost_blur > 0.0) {
+        let magnified = local / (dyn_magnify * h + 1.0);
+        let bend = -dir * dyn_refract * pow(edge, bend_curve);
+        let split = dyn_disp * 0.35;
+        if (frost_blur > 0.0 && clear_t < 0.85) {
             let fr = frosted_spiral(magnified + bend, canvas_half, frost_blur);
-            if (frost_mix < 0.999) {
-                glass = mix(bent_rgb(magnified, bend, split, canvas_half), fr, frost_mix);
-            } else {
-                glass = fr;
-            }
+            let sharp = bent_rgb(magnified, bend, split, canvas_half);
+            glass = mix(mix(sharp, fr, frost_mix), sharp, clear_t);
         } else {
             glass = bent_rgb(magnified, bend, split, canvas_half);
         }
@@ -278,7 +296,7 @@ fn shade(uv: vec2f) -> vec4f {
     let top_val = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * top_refl * 0.6 + 0.02 * top_refl;
     glass = glass * dim3(vec3f(1.0) - vec3f(1.0, 1.0, 0.72) * top_val);
 
-    let frost_cover = uniforms.optics.w;
+    let frost_cover = uniforms.optics.w * (1.0 - 0.92 * clear_t);
     glass = mix(glass, uniforms.tint.rgb, frost_cover * step(0.5, textured));
 
     let up = clamp(-dir.y, 0.0, 1.0);
@@ -310,9 +328,36 @@ fn shade(uv: vec2f) -> vec4f {
     let rim_amt = uniforms.light.x;
     glass = glass + vec3f(1.0) * (rim_line * rim_dir * rim_amt + fresnel * front * uniforms.light.y * step(0.001, rim_amt));
 
-    if (uniforms.glow.w > 0.0) {
-        let gd = (local - uniforms.glow.xy) / max(uniforms.glow.z, 1.0);
-        let glow_here = uniforms.glow.w * exp(-dot(gd, gd));
+    let mirror_amt = uniforms.anim_mirror * step(0.5, textured) * (1.0 - frost_cover);
+    if (mirror_amt > 0.01) {
+        let into = clamp(-dist / max(bevel * 0.65, 1.0), 0.0, 1.0);
+        if (into < 1.0) {
+            let reach = max(bevel * 1.15, 8.0) * (1.0 - into);
+            let rim_at = local - dir * dist;
+            let inside = min(half.x, half.y);
+            var seen = vec3f(0.0);
+            var under = vec3f(0.0);
+            for (var mi = 0; mi < 3; mi = mi + 1) {
+                let ahead = reach * (0.4 + 0.3 * f32(mi));
+                let wt = select(0.35, 0.3, mi == 2);
+                seen = seen + sample_bg(rim_at + dir * ahead, canvas_half) * wt;
+                under = under + sample_bg(rim_at - dir * min(ahead, inside), canvas_half) * wt;
+            }
+            let differs = (seen - under) * 1.45;
+            let much = min(max(max(abs(differs.r), abs(differs.g)), abs(differs.b)), 1.0);
+            let hue = differs / max(much, 1e-4);
+            let m_band = pow(1.0 - into, 2.2) * 0.35 * smoothstep(0.0, rim_w * 1.8, -dist);
+            let m_strength = min(max(rim_line * 0.55, m_band), 1.0) * much * mirror_amt;
+            glass = glass * (vec3f(1.0) - max(-hue, vec3f(0.0)) * m_strength * 0.45);
+            glass = glass + max(clamp(under + hue, vec3f(0.0), vec3f(1.0)) - glass, vec3f(0.0)) * m_strength;
+        }
+    }
+
+    let total_glow = uniforms.glow.w + max(uniforms.anim_glow, 0.0);
+    if (total_glow > 0.0) {
+        let glow_r = max(uniforms.glow.z, max(half.x, half.y) * 1.15);
+        let gd = (local - uniforms.glow.xy) / max(glow_r, 1.0);
+        let glow_here = total_glow * exp(-dot(gd, gd));
         let glass_l = max(dot(glass, vec3f(0.2126, 0.7152, 0.0722)), 1e-4);
         glass = glass * (pow(glass_l, 1.0 / (1.0 + glow_here)) / glass_l);
     }
@@ -386,6 +431,7 @@ struct Uniforms {
     sweep: vec4f,
     palette_a: vec4f,
     palette_b: vec4f,
+    progress: f32,
 }
 
 fn cosine_band(t: f32) -> vec3f {
@@ -395,7 +441,7 @@ fn cosine_band(t: f32) -> vec3f {
 
 fn shade(uv: vec2f) -> vec4f {
     let dir = uniforms.sweep.xy;
-    let progress = uniforms.sweep.z;
+    let progress = max(uniforms.sweep.z, uniforms.progress);
     let width = max(uniforms.sweep.w, 0.05);
 
     let proj = dot(uv - vec2f(0.5), dir) + 0.5;
@@ -403,8 +449,8 @@ fn shade(uv: vec2f) -> vec4f {
     let signed_d = proj - front;
 
     let band = exp(-(signed_d * signed_d) / (width * width * 0.35));
-    let refract_uv = uv + dir * (band * 0.032);
-    let split = dir * (band * 0.008);
+    let refract_uv = uv + dir * (band * 0.048);
+    let split = dir * (band * 0.012);
 
     let r = sample_content(refract_uv + split).r;
     let g = sample_content(refract_uv).g;
@@ -412,8 +458,8 @@ fn shade(uv: vec2f) -> vec4f {
     let base = vec3f(r, g, b);
 
     let tint = cosine_band(clamp(signed_d / width * 0.5 + 0.5, 0.0, 1.0));
-    let lift = band * 0.32 * uniforms.palette_a.w;
-    let color = mix(base, tint, lift) + vec3f(band * 0.14 * uniforms.palette_b.w);
+    let lift = band * 0.46 * uniforms.palette_a.w;
+    let color = mix(base, tint, lift) + vec3f(band * 0.20 * uniforms.palette_b.w);
     return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 "#;

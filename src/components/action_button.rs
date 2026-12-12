@@ -1,10 +1,18 @@
-//! `GlassActionButton` — glass pill with an idle right-edge SDF droplet that merges on press.
+//! `GlassActionButton` — glass pill with a separated right-edge SDF droplet that stretches a
+//! gooey liquid bridge and merges on press, with idempotent pending lock and success glow pulse.
 
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
+use nsh_core::{
+    animation::Easing,
+    element::{Animation, Timing, reduce_motion},
+    prelude::*,
+};
 
 use crate::icon::{GlassIcon, glass_icon};
-use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::layer::{
+    GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
+};
+use crate::physics::{animate_spring, springs};
 use crate::tokens::{GlassMaterial, GlassSize};
 
 /// Lifecycle state of [`GlassActionButton`].
@@ -64,7 +72,7 @@ fn action_metrics(size: GlassSize) -> (f32, f32, f32) {
     }
 }
 
-/// Pill action button with a gooey right-edge SDF droplet that merges into the body on press.
+/// Pill action button with a gooey right-edge SDF droplet that smoothly merges into the body.
 #[component]
 pub fn GlassActionButton(
     props: GlassActionButtonProps,
@@ -75,29 +83,38 @@ pub fn GlassActionButton(
     let current_state = move || controlled.get().unwrap_or_else(|| internal_state.get());
 
     let (height, pad_x, font_sz) = action_metrics(props.size.get_untracked());
+    let drop_r = height * 0.48;
+    let drop_gap = 8.0_f32;
+    let pill_w = signal(132.0_f32);
+
+    let merge_av = animated_value(0.0);
+    let glow_av = animated_value(0.0);
+    let scale_av = animated_value(1.0);
+    let icon_tx = animated_value(0.0);
+
+    let success_glow = Animation::sequence([
+        Animation::timing(&glow_av, 2.35, Timing::new(140.0, Easing::EaseOut)),
+        Animation::timing(&glow_av, 0.0, Timing::new(420.0, Easing::EaseInOut)),
+    ]);
+    let success_swell = Animation::sequence([
+        Animation::timing(&scale_av, 1.07, Timing::new(110.0, Easing::EaseOut)),
+        Animation::spring(&scale_av, 1.0, springs::PRESS.to_nsh_spring(None)),
+    ]);
+
     let material = props.material.get_untracked();
-    let cfg = match material {
+    let mut cfg = match material {
         GlassMaterial::Clear => GlassSurfaceConfig::clear_pill(),
         GlassMaterial::Tinted => GlassSurfaceConfig::tinted_pill(0.6),
     };
+    cfg.overflow = height * 1.65;
 
     let dynamic = move || {
-        let st = current_state();
-        match st {
-            GlassActionState::Idle => GlassDynamicState {
-                body_x_override: Some(-height * 0.28),
-                drop0: [height * 1.42, 0.0, height * 0.44, 9.0],
-                ..GlassDynamicState::default()
-            },
-            GlassActionState::Pending => GlassDynamicState {
-                glow: [0.0, 0.0, height * 1.6, 1.4],
-                ..GlassDynamicState::default()
-            },
-            GlassActionState::Success => GlassDynamicState {
-                glow: [0.0, 0.0, height * 2.0, 2.4],
-                ..GlassDynamicState::default()
-            },
-            GlassActionState::Error => GlassDynamicState::default(),
+        let half_w = pill_w.get() * 0.5;
+        let drop_x = half_w + drop_gap + drop_r;
+        GlassDynamicState {
+            glow: [0.0, 0.0, height * 1.9, 0.0],
+            drop0: [drop_x, 0.0, drop_r, 8.5],
+            ..GlassDynamicState::default()
         }
     };
 
@@ -107,50 +124,140 @@ pub fn GlassActionButton(
     let error_prop = props.error_label;
     let icon_val = props.icon.get_untracked();
 
-    button()
+    view()
         .relative()
-        .h(px(height))
-        .pl(px(pad_x))
-        .pr(px(pad_x + height * 0.65))
         .flex_row()
         .items_center()
-        .justify_center()
-        .gap_3()
-        .rounded_full()
-        .on_press(move || {
-            if controlled.get_untracked().is_none() {
-                let next = match internal_state.get_untracked() {
-                    GlassActionState::Idle | GlassActionState::Error => GlassActionState::Success,
-                    GlassActionState::Pending | GlassActionState::Success => GlassActionState::Idle,
-                };
-                internal_state.set(next);
-            }
-            cx.emit(GlassActionButtonEvent::Action);
-        })
-        .child(glass_shader_backdrop(cfg, dynamic))
+        .pr(px(drop_gap + drop_r * 2.0 + 4.0))
+        .bind_scale(&scale_av)
         .child(
-            text(move || match current_state() {
-                GlassActionState::Idle => label_prop.get(),
-                GlassActionState::Pending => pending_prop.get(),
-                GlassActionState::Success => success_prop.get(),
-                GlassActionState::Error => error_prop.get(),
-            })
-            .text_size(px(font_sz))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(move || theme().foreground),
+            button()
+                .relative()
+                .h(px(height))
+                .rounded_full()
+                .focus_visible(|s| {
+                    s.outline(px(2.0))
+                        .outline_offset(px(2.0))
+                        .outline_color(move || theme().ring)
+                })
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    let w = bounds.size.width.0;
+                    if w > 1.0 {
+                        pill_w.set(w);
+                    }
+                })
+                .on_press_down(move || {
+                    if current_state() == GlassActionState::Idle {
+                        animate_spring(&merge_av, 0.55, springs::DROPLET_IN, None);
+                        animate_spring(
+                            &icon_tx,
+                            -(drop_gap + drop_r) * 0.55,
+                            springs::DROPLET_IN,
+                            None,
+                        );
+                        animate_spring(&scale_av, 1.05, springs::PRESS, None);
+                    }
+                })
+                .on_press_up(move || {
+                    if current_state() == GlassActionState::Idle {
+                        animate_spring(&scale_av, 1.0, springs::PRESS, None);
+                    }
+                })
+                .on_press(move || {
+                    let st = current_state();
+                    if st == GlassActionState::Pending {
+                        return;
+                    }
+                    if controlled.get_untracked().is_none() {
+                        match st {
+                            GlassActionState::Idle | GlassActionState::Error => {
+                                internal_state.set(GlassActionState::Pending);
+                                let merge_end =
+                                    merge_av.spring(1.0, springs::DROPLET_IN.to_nsh_spring(None));
+                                animate_spring(
+                                    &icon_tx,
+                                    -(drop_gap + drop_r),
+                                    springs::DROPLET_IN,
+                                    None,
+                                );
+                                animate_spring(&glow_av, 1.15, springs::PRESS, None);
+                                let sg = success_glow.clone();
+                                let ss = success_swell.clone();
+                                if reduce_motion() {
+                                    merge_av.set(1.0);
+                                    internal_state.set(GlassActionState::Success);
+                                    glow_av.set(0.0);
+                                    scale_av.set(1.0);
+                                } else {
+                                    spawn(async move {
+                                        let _ = merge_end.await;
+                                        internal_state.set(GlassActionState::Success);
+                                        drop(sg.start());
+                                        drop(ss.start());
+                                    });
+                                }
+                            }
+                            GlassActionState::Success => {
+                                internal_state.set(GlassActionState::Idle);
+                                animate_spring(&merge_av, 0.0, springs::DROPLET_OUT, None);
+                                animate_spring(&icon_tx, 0.0, springs::DROPLET_OUT, None);
+                                animate_spring(&glow_av, 0.0, springs::PRESS, None);
+                            }
+                            GlassActionState::Pending => {}
+                        }
+                    }
+                    cx.emit(GlassActionButtonEvent::Action);
+                })
+                .child(glass_shader_backdrop_animated(
+                    cfg,
+                    dynamic,
+                    GlassAnimatedUniforms {
+                        glow: Some(glow_av),
+                        merge: Some(merge_av),
+                        ..GlassAnimatedUniforms::default()
+                    },
+                ))
+                .child(
+                    view()
+                        .h_full()
+                        .px(px(pad_x))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .child(
+                            text(move || match current_state() {
+                                GlassActionState::Idle => label_prop.get(),
+                                GlassActionState::Pending => pending_prop.get(),
+                                GlassActionState::Success => success_prop.get(),
+                                GlassActionState::Error => error_prop.get(),
+                            })
+                            .text_size(px(font_sz))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().foreground),
+                        )
+                        .child(when(
+                            move || current_state() == GlassActionState::Success,
+                            move || glass_icon(GlassIcon::Check, 15.0),
+                        )),
+                ),
         )
         .child(
             view()
-                .w(px(height * 0.55))
-                .h(px(height * 0.55))
+                .absolute()
+                .top(px((height - drop_r * 2.0) * 0.5))
+                .left(move || px(pill_w.get() + drop_gap))
+                .w(px(drop_r * 2.0))
+                .h(px(drop_r * 2.0))
                 .items_center()
                 .justify_center()
+                .pointer_events(PointerEvents::None)
+                .bind_translate_x(&icon_tx)
                 .child(when(
-                    move || current_state() == GlassActionState::Success,
-                    move || glass_icon(GlassIcon::Check, 15.0),
-                ))
-                .child(when(
-                    move || current_state() != GlassActionState::Success,
+                    move || {
+                        current_state() == GlassActionState::Idle
+                            || current_state() == GlassActionState::Error
+                    },
                     move || glass_icon(icon_val, 15.0),
                 )),
         )

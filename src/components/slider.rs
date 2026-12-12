@@ -1,11 +1,20 @@
-//! `GlassSlider` — range slider with `#3291FF` track and frosted-to-clear bezel glass thumb.
+//! `GlassSlider` — continuous drag range slider with `#3291FF` track and frosted-to-clear
+//! bezel glass lens thumb that swells and clears while dragging.
 
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
+use nsh_core::{
+    TransformKind,
+    animation::{Easing, Extrapolate, Output},
+    element::{Animation, Interpolation, PanEvent, Timing, reduce_motion},
+    prelude::*,
+};
 
 use crate::components::counter::glass_counter;
 use crate::icon::{GlassIcon, glass_icon};
-use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::layer::{
+    GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
+};
+use crate::physics::{animate_spring, springs};
 use crate::state::Controllable;
 use crate::tokens::{GlassSize, accent_blue};
 
@@ -72,7 +81,7 @@ pub fn snap_slider_value(raw: f64, min: f64, max: f64, step: f64) -> f64 {
     (lo + steps * step).clamp(lo, hi)
 }
 
-/// Range slider with a bezel Liquid Glass pill thumb.
+/// Range slider with continuous native pan drag and a frosted-to-clear Liquid Glass lens thumb.
 #[component]
 pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl IntoElement {
     let min = props.min.get_untracked();
@@ -83,8 +92,25 @@ pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl
 
     let (track_h, thumb_w, thumb_h) = slider_dims(props.size.get_untracked());
     let track_w = 240.0_f32;
+    let travel = (track_w - thumb_w).max(1.0);
+    let span = (max - min).max(1e-6);
+    let initial_x = (((initial - min) / span).clamp(0.0, 1.0) as f32) * travel;
     let active_color = props.color.get_untracked().unwrap_or_else(accent_blue);
-    let pressing = signal(false);
+
+    let thumb_x = animated_value(initial_x);
+    let clamped_x = thumb_x.interpolate_with(
+        &[0.0, travel],
+        Output::Numbers(vec![0.0, travel]),
+        Interpolation::extrapolate(Extrapolate::Clamp),
+    );
+    let clear_av = animated_value(0.0);
+    let scale_x = animated_value(1.0);
+    let scale_y = animated_value(1.0);
+
+    let step_clear_pulse = Animation::sequence([
+        Animation::timing(&clear_av, 0.9, Timing::new(70.0, Easing::EaseOut)),
+        Animation::timing(&clear_av, 0.0, Timing::new(220.0, Easing::EaseInOut)),
+    ]);
 
     let label_prop = props.label;
     let show_val = props.show_value.get_untracked();
@@ -92,21 +118,20 @@ pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl
     let end_ic = props.end_icon.get_untracked();
 
     let thumb_cfg = GlassSurfaceConfig::bezel_knob(0.95);
-    let dynamic = move || GlassDynamicState {
-        frost_override: Some(if pressing.get() { 0.12 } else { 0.95 }),
-        ..GlassDynamicState::default()
-    };
 
-    let ratio = move || {
-        let span = (max - min).max(1e-6);
-        ((state.get() - min) / span).clamp(0.0, 1.0) as f32
-    };
+    let ratio = move || ((state.get() - min) / span).clamp(0.0, 1.0) as f32;
 
-    let step_by = move |delta: f64| {
-        let next = snap_slider_value(state.get_untracked() + delta, min, max, step);
-        let applied = state.set(next);
+    let set_value_animated = move |next_raw: f64, vel: Option<f32>| {
+        let snapped = snap_slider_value(next_raw, min, max, step);
+        let applied = state.set(snapped);
+        let target_x = (((applied - min) / span).clamp(0.0, 1.0) as f32) * travel;
+        animate_spring(&thumb_x, target_x, springs::SLIDE, vel);
         cx.emit(GlassSliderEvent::ValueChange(applied));
     };
+
+    let pulse_for_dec = step_clear_pulse.clone();
+    let pulse_for_inc = step_clear_pulse.clone();
+    let pulse_for_thumb = step_clear_pulse;
 
     view()
         .flex_col()
@@ -143,8 +168,18 @@ pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl
                         .items_center()
                         .justify_center()
                         .rounded_full()
+                        .focus_visible(|s| {
+                            s.outline(px(2.0))
+                                .outline_offset(px(2.0))
+                                .outline_color(move || theme().ring)
+                        })
                         .accessibility_label("Decrease")
-                        .on_press(move || step_by(-step))
+                        .on_press(move || {
+                            if !reduce_motion() {
+                                drop(pulse_for_dec.start());
+                            }
+                            set_value_animated(state.get_untracked() - step, None);
+                        })
                         .child(
                             start_ic
                                 .map(|ic| glass_icon(ic, 15.0).into_element())
@@ -180,21 +215,83 @@ pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl
                                 ),
                         )
                         .child(
-                            button()
+                            view()
                                 .absolute()
                                 .top(px(0.0))
-                                .left(move || px(ratio() * (track_w - thumb_w)))
+                                .left(px(0.0))
                                 .w(px(thumb_w))
                                 .h(px(thumb_h))
-                                .rounded_full()
-                                .accessibility_label("Slider thumb")
-                                .on_press_down(move || pressing.set(true))
-                                .on_press_up(move || pressing.set(false))
-                                .on_press(move || {
-                                    pressing.set(false);
-                                    step_by(step);
+                                .bind_translate_x(&clamped_x)
+                                .bind_transform(TransformKind::ScaleX, &scale_x)
+                                .bind_transform(TransformKind::ScaleY, &scale_y)
+                                .pan_values(Some(&thumb_x), None)
+                                .on_pan_start(move |_: &PanEvent| {
+                                    animate_spring(&clear_av, 1.0, springs::PRESS, None);
+                                    animate_spring(&scale_x, 1.28, springs::PRESS, None);
+                                    animate_spring(&scale_y, 1.14, springs::PRESS, None);
                                 })
-                                .child(glass_shader_backdrop(thumb_cfg, dynamic)),
+                                .on_pan_end(move |ev: &PanEvent| {
+                                    let current_x = ev
+                                        .value_x
+                                        .unwrap_or_else(|| {
+                                            let base = (((state.get_untracked() - min) / span)
+                                                .clamp(0.0, 1.0)
+                                                as f32)
+                                                * travel;
+                                            base + ev.translation.x.0
+                                        })
+                                        .clamp(0.0, travel);
+                                    let next_val = min + f64::from(current_x / travel) * span;
+                                    animate_spring(&clear_av, 0.0, springs::SLIDE, None);
+                                    animate_spring(&scale_x, 1.0, springs::SLIDE, None);
+                                    animate_spring(&scale_y, 1.0, springs::SLIDE, None);
+                                    if !ev.cancelled {
+                                        set_value_animated(next_val, Some(ev.velocity_x * 0.2));
+                                    } else {
+                                        let back_x = (((state.get_untracked() - min) / span)
+                                            .clamp(0.0, 1.0)
+                                            as f32)
+                                            * travel;
+                                        animate_spring(&thumb_x, back_x, springs::SLIDE, None);
+                                    }
+                                })
+                                .child(
+                                    button()
+                                        .relative()
+                                        .w_full()
+                                        .h_full()
+                                        .rounded_full()
+                                        .focus_visible(|s| {
+                                            s.outline(px(2.0))
+                                                .outline_offset(px(2.0))
+                                                .outline_color(move || theme().ring)
+                                        })
+                                        .accessibility_label("Slider thumb")
+                                        .on_press_down(move || {
+                                            animate_spring(&clear_av, 1.0, springs::PRESS, None);
+                                            animate_spring(&scale_x, 1.24, springs::PRESS, None);
+                                            animate_spring(&scale_y, 1.12, springs::PRESS, None);
+                                        })
+                                        .on_press_up(move || {
+                                            animate_spring(&clear_av, 0.0, springs::SLIDE, None);
+                                            animate_spring(&scale_x, 1.0, springs::SLIDE, None);
+                                            animate_spring(&scale_y, 1.0, springs::SLIDE, None);
+                                        })
+                                        .on_press(move || {
+                                            if !reduce_motion() {
+                                                drop(pulse_for_thumb.start());
+                                            }
+                                            set_value_animated(state.get_untracked() + step, None);
+                                        })
+                                        .child(glass_shader_backdrop_animated(
+                                            thumb_cfg,
+                                            GlassDynamicState::default,
+                                            GlassAnimatedUniforms {
+                                                clear: Some(clear_av),
+                                                ..GlassAnimatedUniforms::default()
+                                            },
+                                        )),
+                                ),
                         ),
                 )
                 .child(
@@ -204,8 +301,18 @@ pub fn GlassSlider(props: GlassSliderProps, cx: Scope<GlassSliderEvent>) -> impl
                         .items_center()
                         .justify_center()
                         .rounded_full()
+                        .focus_visible(|s| {
+                            s.outline(px(2.0))
+                                .outline_offset(px(2.0))
+                                .outline_color(move || theme().ring)
+                        })
                         .accessibility_label("Increase")
-                        .on_press(move || step_by(step))
+                        .on_press(move || {
+                            if !reduce_motion() {
+                                drop(pulse_for_inc.start());
+                            }
+                            set_value_animated(state.get_untracked() + step, None);
+                        })
                         .child(
                             end_ic
                                 .map(|ic| glass_icon(ic, 15.0).into_element())
