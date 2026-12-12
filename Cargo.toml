@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "nsh-liquidglass"
 version = "0.1.0"
@@ -7,14 +9,17 @@ repository = "https://github.com/taitide-labs/nsh-liquidglass"
 description = "Cross-platform 120fps Liquid Glass UI components for Native Shell (NSH)"
 keywords = ["nshm", "liquid-glass", "shader", "ui", "nsh"]
 categories = ["gui", "rendering"]
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/DESIGN.md"]
 
 [dependencies]
 nsh-base = { version = "0.9.0", default-features = false }
 nsh-core = { version = "0.9.0", default-features = false, features = ["shader"] }
 
 [dev-dependencies]
+insta = "1.42"
 nsh-engine = { version = "0.9.0", default-features = false }
 nsh-testing = { version = "0.9.0", default-features = false }
+proptest = "1.6"
 
 [lints.rust]
 unsafe_code = "forbid"

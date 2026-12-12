@@ -1,0 +1,8 @@
+{
+  "name": "Liquid Glass UI",
+  "id": "dev.taitide.liquidglass",
+  "version": "0.1.0",
+  "rust": ".",
+  "root": "App",
+  "appearance": "system"
+}

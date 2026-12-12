@@ -36,6 +36,10 @@ run = "cargo nextest run --workspace --locked --no-tests=pass --cargo-quiet --st
 description = "Audit dependencies for vulnerabilities and license compliance"
 run = "cargo deny --locked -L error check --hide-inclusion-graph"
 
+[tasks.website]
+description = "Run 1:1 replicated Liquid Glass interactive showcase website"
+run = "nsh run examples/website"
+
 [tasks.hooks]
 description = "Install quiet hk git hooks"
 run = ["hk install --mise", "git config --local hk.quiet true"]
