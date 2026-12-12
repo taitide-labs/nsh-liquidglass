@@ -1,10 +1,17 @@
-//! `GlassCheckbox` — always-clear bezel glass cap over an animated checkbox fill.
+//! `GlassCheckbox` — always-clear bezel glass cap over a spring-popping checkbox fill.
 
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
+use nsh_core::{
+    animation::Easing,
+    element::{Animation, Timing, reduce_motion},
+    prelude::*,
+};
 
 use crate::icon::{GlassIcon, glass_icon_colored};
-use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::layer::{
+    GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
+};
+use crate::physics::{animate_spring, springs};
 use crate::state::Controllable;
 use crate::tokens::{GlassSize, accent_blue};
 
@@ -12,7 +19,7 @@ use crate::tokens::{GlassSize, accent_blue};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PropEnum)]
 #[non_exhaustive]
 pub enum GlassCheckboxShape {
-    /// Rounded square (`6pt` radius).
+    /// Rounded square (`7pt` radius).
     #[default]
     Rounded,
     /// Full circle.
@@ -60,7 +67,7 @@ fn checkbox_dim(size: GlassSize) -> (f32, f32) {
     }
 }
 
-/// Checkbox capped with a clear curved-bezel Liquid Glass lens.
+/// Checkbox capped with a clear curved-bezel Liquid Glass lens and spring toggle pop.
 #[component]
 pub fn GlassCheckbox(props: GlassCheckboxProps, cx: Scope<GlassCheckboxEvent>) -> impl IntoElement {
     let state = Controllable::new(props.checked, props.default_checked.get_untracked());
@@ -71,77 +78,98 @@ pub fn GlassCheckbox(props: GlassCheckboxProps, cx: Scope<GlassCheckboxEvent>) -
         GlassCheckboxShape::Circle => 999.0,
     };
     let active_color = props.color.get_untracked().unwrap_or_else(accent_blue);
-    let pressing = signal(false);
     let disabled_prop = props.disabled;
     let label_prop = props.label;
     let desc_prop = props.description;
 
+    let scale_av = animated_value(1.0);
+    let glow_av = animated_value(0.0);
+
+    let pop_anim = Animation::sequence([
+        Animation::timing(&scale_av, 1.12, Timing::new(75.0, Easing::EaseOut)),
+        Animation::spring(&scale_av, 1.0, springs::PRESS.to_nsh_spring(None)),
+    ]);
+
     let mut cap_cfg = GlassSurfaceConfig::bezel_knob(0.08);
     cap_cfg.radius = radius;
-    cap_cfg.bevel = 7.0;
+    cap_cfg.bevel = 28.0;
     cap_cfg.refract = 6.0;
     cap_cfg.shadow_soft = 5.0;
     cap_cfg.shadow_offset = 2.0;
     cap_cfg.overflow = 8.0;
 
-    let dynamic = move || GlassDynamicState {
-        glow: if pressing.get() {
-            [0.0, 0.0, box_sz * 1.5, 1.4]
-        } else {
-            [0.0; 4]
-        },
-        ..GlassDynamicState::default()
-    };
-
-    let control = button()
-        .relative()
-        .w(px(box_sz))
-        .h(px(box_sz))
-        .items_center()
-        .justify_center()
-        .rounded(px(radius))
-        .role(AccessibilityRole::Checkbox)
-        .accessibility_label(move || {
-            label_prop
-                .get()
-                .unwrap_or_else(|| SharedString::from("Checkbox"))
-        })
-        .selected(move || state.get())
-        .disabled(move || disabled_prop.get())
-        .disabled_style(|s| s.opacity(0.45))
-        .border_1()
-        .border_color(move || {
-            if state.get() {
-                active_color
-            } else {
-                color(theme().border)
-            }
-        })
-        .bg(move || {
-            if state.get() {
-                active_color
-            } else if dark() {
-                hsla(0.0, 0.0, 1.0, 0.08)
-            } else {
-                hsla(0.0, 0.0, 1.0, 0.72)
-            }
-        })
-        .on_press_down(move || pressing.set(true))
-        .on_press_up(move || pressing.set(false))
-        .on_press(move || {
-            pressing.set(false);
-            let next = state.set(!state.get_untracked());
-            cx.emit(GlassCheckboxEvent::CheckedChange(next));
-        })
-        .child(glass_shader_backdrop(cap_cfg, dynamic))
-        .child(when(
-            move || state.get(),
-            move || glass_icon_colored(GlassIcon::Check, icon_sz, "#ffffff"),
-        ));
+    let control = view().bind_scale(&scale_av).child(
+        button()
+            .relative()
+            .w(px(box_sz))
+            .h(px(box_sz))
+            .items_center()
+            .justify_center()
+            .rounded(px(radius))
+            .role(AccessibilityRole::Checkbox)
+            .focus_visible(|s| {
+                s.outline(px(2.0))
+                    .outline_offset(px(2.0))
+                    .outline_color(move || theme().ring)
+            })
+            .accessibility_label(move || {
+                label_prop
+                    .get()
+                    .unwrap_or_else(|| SharedString::from("Checkbox"))
+            })
+            .selected(move || state.get())
+            .disabled(move || disabled_prop.get())
+            .disabled_style(|s| s.opacity(0.45))
+            .border_1()
+            .border_color(move || {
+                if state.get() {
+                    active_color
+                } else {
+                    color(theme().border)
+                }
+            })
+            .bg(move || {
+                if state.get() {
+                    active_color
+                } else if dark() {
+                    hsla(0.0, 0.0, 1.0, 0.08)
+                } else {
+                    hsla(0.0, 0.0, 1.0, 0.72)
+                }
+            })
+            .on_press_down(move || {
+                animate_spring(&scale_av, 0.90, springs::PRESS, None);
+                animate_spring(&glow_av, 1.35, springs::PRESS, None);
+            })
+            .on_press_up(move || {
+                animate_spring(&scale_av, 1.0, springs::PRESS, None);
+                animate_spring(&glow_av, 0.0, springs::PRESS, None);
+            })
+            .on_press(move || {
+                let next = state.set(!state.get_untracked());
+                animate_spring(&glow_av, 0.0, springs::PRESS, None);
+                if !reduce_motion() {
+                    drop(pop_anim.start());
+                }
+                cx.emit(GlassCheckboxEvent::CheckedChange(next));
+            })
+            .child(glass_shader_backdrop_animated(
+                cap_cfg,
+                GlassDynamicState::default,
+                GlassAnimatedUniforms {
+                    glow: Some(glow_av),
+                    ..GlassAnimatedUniforms::default()
+                },
+            ))
+            .child(when(
+                move || state.get(),
+                move || glass_icon_colored(GlassIcon::Check, icon_sz, "#ffffff"),
+            )),
+    );
 
     view()
         .flex_row()
-        .items_center()
+        .items_start()
         .gap_3()
         .child(control)
         .child(when(
