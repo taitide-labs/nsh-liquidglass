@@ -58,8 +58,10 @@ pub struct GlassSurfaceConfig {
     pub shadow_offset: f32,
     /// Whether the shadow begins flush at the glass edge.
     pub shadow_flush: bool,
-    /// Hairline border width in points.
+    /// Hairline border width in points (`0.0` disables the flat border line).
     pub border_width: f32,
+    /// Environmental rim mirror strength (`0.0..=1.0`, clear glass only).
+    pub mirror: f32,
     /// Edge clear thinning for tinted glass (`0.0..=1.0`).
     pub edge_clear: f32,
     /// Shader overflow margin in points for shadows and outer refraction.
@@ -82,29 +84,30 @@ impl GlassSurfaceConfig {
             material: GlassMaterial::Clear,
             optics: GlassOptics::Edge,
             radius: 999.0,
-            bevel: 18.0,
+            bevel: 44.0,
             body_x: 0.0,
             refract: 14.0,
             magnify: 0.06,
             dispersion: 0.14,
-            frost_cover: 0.08,
+            frost_cover: 0.06,
             frost_blur: 0.0,
             frost_mix: 1.0,
             bend_curve: 1.6,
             edge_band: 0.35,
-            rim: 0.55,
+            rim: 0.58,
             fresnel: 0.02,
-            inner: 0.10,
-            top_refl: 0.30,
+            inner: 0.065,
+            top_refl: 0.24,
             caustic: 0.08,
             rim_width: 1.0,
             bezel_shine: 0.0,
             saturation: 1.08,
-            shadow_scale: 1.0,
+            shadow_scale: 0.92,
             shadow_soft: 12.0,
             shadow_offset: 5.0,
             shadow_flush: false,
-            border_width: 0.75,
+            border_width: 0.0,
+            mirror: 0.72,
             edge_clear: 0.35,
             overflow: 18.0,
             tint_rgb: None,
@@ -119,6 +122,16 @@ impl GlassSurfaceConfig {
         cfg.frost_cover = tint_cover;
         cfg.refract = 10.0;
         cfg.rim = 0.48;
+        cfg.mirror = 0.0;
+        cfg
+    }
+
+    /// Outline pill preset matching upstream `GlassButton` (`variant="outline"`).
+    #[must_use]
+    pub const fn outline_pill() -> Self {
+        let mut cfg = Self::clear_pill();
+        cfg.border_width = 1.0;
+        cfg.rim = 0.35;
         cfg
     }
 
@@ -129,29 +142,30 @@ impl GlassSurfaceConfig {
             material: GlassMaterial::Clear,
             optics: GlassOptics::Radial,
             radius,
-            bevel: 22.0,
+            bevel: 48.0,
             body_x: 0.0,
-            refract: 12.0,
+            refract: 14.0,
             magnify: 0.0,
-            dispersion: 0.10,
+            dispersion: 0.0,
             frost_cover: tint_cover,
             frost_blur: blur,
             frost_mix: 1.0,
-            bend_curve: 1.6,
+            bend_curve: 12.0,
             edge_band: 0.35,
-            rim: 0.42,
-            fresnel: 0.02,
-            inner: 0.08,
-            top_refl: 0.22,
-            caustic: 0.05,
+            rim: 0.0,
+            fresnel: 0.0,
+            inner: 0.0,
+            top_refl: 0.0,
+            caustic: 0.0,
             rim_width: 1.0,
             bezel_shine: 0.0,
-            saturation: 1.15,
-            shadow_scale: 0.90,
-            shadow_soft: 16.0,
-            shadow_offset: 7.0,
+            saturation: 1.35,
+            shadow_scale: 0.85,
+            shadow_soft: 18.0,
+            shadow_offset: 8.0,
             shadow_flush: true,
-            border_width: 0.75,
+            border_width: 0.0,
+            mirror: 0.0,
             edge_clear: 0.25,
             overflow: 22.0,
             tint_rgb: None,
@@ -165,11 +179,11 @@ impl GlassSurfaceConfig {
             material: GlassMaterial::Clear,
             optics: GlassOptics::Bezel,
             radius: 999.0,
-            bevel: 12.0,
+            bevel: 34.0,
             body_x: 0.0,
             refract: 10.0,
             magnify: 0.04,
-            dispersion: 0.12,
+            dispersion: 0.14,
             frost_cover,
             frost_blur: 0.0,
             frost_mix: 1.0,
@@ -177,19 +191,20 @@ impl GlassSurfaceConfig {
             edge_band: 0.35,
             rim: 0.55,
             fresnel: 0.02,
-            inner: 0.10,
-            top_refl: 0.30,
+            inner: 0.06,
+            top_refl: 0.24,
             caustic: 0.08,
             rim_width: 1.0,
-            bezel_shine: 0.55,
-            saturation: 1.05,
-            shadow_scale: 0.85,
+            bezel_shine: 0.62,
+            saturation: 1.06,
+            shadow_scale: 0.82,
             shadow_soft: 8.0,
             shadow_offset: 3.0,
             shadow_flush: false,
-            border_width: 0.65,
+            border_width: 0.0,
+            mirror: 0.55,
             edge_clear: 0.20,
-            overflow: 12.0,
+            overflow: 14.0,
             tint_rgb: None,
         }
     }
@@ -240,17 +255,70 @@ impl Default for GlassDynamicState {
     }
 }
 
+/// Native UI-thread [`AnimatedValue`] handles bound directly to WGSL shader uniforms.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GlassAnimatedUniforms {
+    /// Press / success glow intensity (`0.0..=1.0`).
+    pub glow: Option<AnimatedValue>,
+    /// Lens clearing (`0.0` frosted at rest, `1.0` crystal-clear magnifying lens in flight).
+    pub clear: Option<AnimatedValue>,
+    /// Droplet merge (`0.0` separated droplets, `1.0` melted into main body).
+    pub merge: Option<AnimatedValue>,
+}
+
 /// Builds the absolute-positioned non-interactive WGSL shader backdrop child.
 pub fn glass_shader_backdrop(
     config: GlassSurfaceConfig,
     dynamic: impl Fn() -> GlassDynamicState + Copy + 'static,
+) -> AnyElement {
+    glass_shader_backdrop_animated(config, dynamic, GlassAnimatedUniforms::default())
+}
+
+fn bind_dynamic_and_anim(
+    node: ShaderView,
+    dynamic: impl Fn() -> GlassDynamicState + Copy + 'static,
+    anim: GlassAnimatedUniforms,
+    mirror: f32,
+) -> ShaderView {
+    let mut node = node
+        .uniform("glow", move || vec4_uniform(dynamic().glow))
+        .uniform("pointer", move || vec4_uniform(dynamic().pointer))
+        .uniform("drop0", move || vec4_uniform(dynamic().drop0))
+        .uniform("drop1", move || vec4_uniform(dynamic().drop1))
+        .uniform("drop2", move || vec4_uniform(dynamic().drop2))
+        .uniform("drop3", move || vec4_uniform(dynamic().drop3))
+        .uniform("blob", move || vec4_uniform(dynamic().blob))
+        .uniform("blob_shape", move || vec4_uniform(dynamic().blob_shape))
+        .uniform("anim_mirror", mirror);
+    node = if let Some(glow) = anim.glow {
+        node.uniform("anim_glow", &glow)
+    } else {
+        node.uniform("anim_glow", 0.0_f32)
+    };
+    node = if let Some(clear) = anim.clear {
+        node.uniform("anim_clear", &clear)
+    } else {
+        node.uniform("anim_clear", 0.0_f32)
+    };
+    if let Some(merge) = anim.merge {
+        node.uniform("anim_merge", &merge)
+    } else {
+        node.uniform("anim_merge", 0.0_f32)
+    }
+}
+
+/// Builds the WGSL shader backdrop with optional UI-thread [`AnimatedValue`] uniform bindings.
+pub fn glass_shader_backdrop_animated(
+    config: GlassSurfaceConfig,
+    dynamic: impl Fn() -> GlassDynamicState + Copy + 'static,
+    anim: GlassAnimatedUniforms,
 ) -> AnyElement {
     let Some(compiled) = lens_shader() else {
         return view().into_element();
     };
 
     let ov = config.overflow.max(0.0);
-    shader()
+    let node = shader()
         .source(compiled)
         .absolute()
         .top(px(-ov))
@@ -330,22 +398,22 @@ pub fn glass_shader_backdrop(
         })
         .uniform("border_dim", move || {
             let dyn_s = dynamic();
+            let b_w = if config.border_width > 0.0 {
+                config.border_width
+            } else if matches!(config.optics, GlassOptics::Radial) && dark() {
+                0.95
+            } else {
+                0.0
+            };
             vec4_uniform([
-                config.border_width,
+                b_w,
                 dyn_s.light_aim[0],
                 dyn_s.light_aim[1],
                 dyn_s.light_aim[2],
             ])
-        })
-        .uniform("glow", move || vec4_uniform(dynamic().glow))
-        .uniform("pointer", move || vec4_uniform(dynamic().pointer))
-        .uniform("drop0", move || vec4_uniform(dynamic().drop0))
-        .uniform("drop1", move || vec4_uniform(dynamic().drop1))
-        .uniform("drop2", move || vec4_uniform(dynamic().drop2))
-        .uniform("drop3", move || vec4_uniform(dynamic().drop3))
-        .uniform("blob", move || vec4_uniform(dynamic().blob))
-        .uniform("blob_shape", move || vec4_uniform(dynamic().blob_shape))
-        .into_element()
+        });
+
+    bind_dynamic_and_anim(node, dynamic, anim, config.mirror).into_element()
 }
 
 /// Props for the reusable [`GlassLayer`] component.

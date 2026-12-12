@@ -1,6 +1,30 @@
 //! Analytical damped spring physics, rubber-band pull, and Liquid Glass motion presets.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nsh_core::{
+    animation::Easing,
+    element::{AnimatedValue, Spring, reduce_motion},
+};
+
 use crate::tokens::GlassTempo;
+
+static QUICK_TEMPO: AtomicBool = AtomicBool::new(false);
+
+/// Sets the global Liquid Glass motion tempo (`Normal` or `Quick`).
+pub fn set_glass_tempo(tempo: GlassTempo) {
+    QUICK_TEMPO.store(matches!(tempo, GlassTempo::Quick), Ordering::Relaxed);
+}
+
+/// Returns the active global Liquid Glass motion tempo.
+#[must_use]
+pub fn current_glass_tempo() -> GlassTempo {
+    if QUICK_TEMPO.load(Ordering::Relaxed) {
+        GlassTempo::Quick
+    } else {
+        GlassTempo::Default
+    }
+}
 
 /// Spring parameters: natural angular frequency `omega` (rad/s) and damping ratio `zeta`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +49,45 @@ impl SpringConfig {
             omega: self.omega * tempo.speed_scale(),
             zeta: self.zeta,
         }
+    }
+
+    /// Converts this analytical spring into a native 120fps NSH UI-thread [`Spring`].
+    #[must_use]
+    pub fn to_nsh_spring(self, velocity: Option<f32>) -> Spring {
+        let scaled = self.with_tempo(current_glass_tempo());
+        let omega = scaled.omega.max(0.01);
+        let zeta = scaled.zeta.max(0.01);
+        Spring {
+            stiffness: omega * omega,
+            damping: 2.0 * zeta * omega,
+            mass: 1.0,
+            velocity,
+            frame_rate: None,
+        }
+    }
+}
+
+/// Drives an [`AnimatedValue`] with a native UI-thread spring, honoring `reduce_motion` and tempo.
+pub fn animate_spring(
+    av: &AnimatedValue,
+    target: f32,
+    config: SpringConfig,
+    velocity: Option<f32>,
+) {
+    if reduce_motion() {
+        av.set(target);
+    } else {
+        let _end = av.spring(target, config.to_nsh_spring(velocity));
+    }
+}
+
+/// Drives an [`AnimatedValue`] with a native UI-thread timing curve, honoring `reduce_motion` and tempo.
+pub fn animate_timing(av: &AnimatedValue, target: f32, ms: f32, easing: Easing) {
+    if reduce_motion() {
+        av.set(target);
+    } else {
+        let scaled_ms = ms / current_glass_tempo().speed_scale();
+        let _end = av.timing(target, scaled_ms, easing);
     }
 }
 

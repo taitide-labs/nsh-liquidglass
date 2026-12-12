@@ -22,7 +22,7 @@ fn all_three_wgsl_shaders_compile_and_stay_idle_at_rest() {
         "LENS_WGSL uniform buffer ({}) exceeds NSH limit ({MAX_UNIFORM_BYTES})",
         lens.uniform_size()
     );
-    assert_eq!(lens.uniform_size(), 288);
+    assert_eq!(lens.uniform_size(), 304);
 
     let gather = compile_gather_shader().expect("GATHER_WGSL must compile via naga");
     assert!(!gather.animated());
@@ -102,7 +102,7 @@ fn optical_presets_snapshot() {
         DARK_PALETTE,
     );
     assert!(summary.contains("refract: 14.0"));
-    assert!(summary.contains("bezel_shine: 0.55"));
+    assert!(summary.contains("bezel_shine: 0.62"));
     assert_eq!(GlassOptics::Edge.mode_id(), 0.0);
     assert_eq!(GlassOptics::Bezel.mode_id(), 1.0);
     assert_eq!(GlassOptics::Radial.mode_id(), 2.0);

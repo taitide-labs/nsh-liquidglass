@@ -68,7 +68,7 @@ fn shader_compile_and_all_23_components_meet_120fps_budget() {
     assert!(!lens.animated());
     assert!(!gather.animated());
     assert!(!sweep.animated());
-    assert_eq!(lens.uniform_size(), 288);
+    assert_eq!(lens.uniform_size(), 304);
 
     let t_mount = Instant::now();
     let mut app = Headless::start(EngineConfig {
