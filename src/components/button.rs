@@ -1,11 +1,19 @@
-//! `GlassButton` — clear refracting or tinted glass pill button with press glow & pointer light.
+//! `GlassButton` — clear refracting or tinted glass pill button with native 120fps springs,
+//! out-of-phase hover liquid wobble, rubber-band pull drag, and luminous press glow.
 
 use nsh_base::{button, theme};
-use nsh_core::element::IntoProp;
-use nsh_core::prelude::*;
+use nsh_core::{
+    TransformKind,
+    animation::{Extrapolate, Output},
+    element::{Interpolation, IntoProp, PanEvent},
+    prelude::*,
+};
 
 use crate::icon::{GlassIcon, glass_icon};
-use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::layer::{
+    GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
+};
+use crate::physics::{animate_spring, springs};
 use crate::tokens::{GlassMaterial, GlassSize, GlassTempo, current_palette};
 
 /// Props for [`GlassButton`].
@@ -53,7 +61,7 @@ fn button_metrics(size: GlassSize) -> (f32, f32, f32, f32) {
     }
 }
 
-/// A pill button made of optical Liquid Glass.
+/// A pill button made of optical Liquid Glass with native GPU spring physics and rubber-band pull.
 #[component]
 pub fn GlassButton(props: GlassButtonProps, cx: Scope<GlassButtonEvent>) -> impl IntoElement {
     let material = props.material.get_untracked();
@@ -63,6 +71,23 @@ pub fn GlassButton(props: GlassButtonProps, cx: Scope<GlassButtonEvent>) -> impl
 
     let pressed = signal(false);
     let hovered = signal(false);
+
+    let scale_x = animated_value(1.0);
+    let scale_y = animated_value(1.0);
+    let pull_x = animated_value(0.0);
+    let pull_y = animated_value(0.0);
+    let glow_av = animated_value(0.0);
+
+    let rubber_x = pull_x.interpolate_with(
+        &[-140.0, -40.0, 0.0, 40.0, 140.0],
+        Output::Numbers(vec![-13.0, -6.5, 0.0, 6.5, 13.0]),
+        Interpolation::extrapolate(Extrapolate::Clamp),
+    );
+    let rubber_y = pull_y.interpolate_with(
+        &[-140.0, -40.0, 0.0, 40.0, 140.0],
+        Output::Numbers(vec![-10.0, -5.0, 0.0, 5.0, 10.0]),
+        Interpolation::extrapolate(Extrapolate::Clamp),
+    );
 
     let cfg = match material {
         GlassMaterial::Clear => GlassSurfaceConfig::clear_pill(),
@@ -74,13 +99,9 @@ pub fn GlassButton(props: GlassButtonProps, cx: Scope<GlassButtonEvent>) -> impl
         let is_pressed = pressed.get();
         let is_hovered = hovered.get();
         GlassDynamicState {
-            glow: if is_pressed {
-                [0.0, 0.0, height * 1.65, 1.85]
-            } else {
-                [0.0; 4]
-            },
+            glow: [0.0, 0.0, height * 1.65, 0.0],
             pointer: if is_pressed {
-                [0.0, 0.0, height * 1.1, pal.pointer_light]
+                [0.0, 0.0, height * 1.15, pal.pointer_light]
             } else {
                 [0.0; 4]
             },
@@ -98,60 +119,114 @@ pub fn GlassButton(props: GlassButtonProps, cx: Scope<GlassButtonEvent>) -> impl
     let icon_end = props.icon_end.get_untracked();
     let disabled_prop = props.disabled;
 
-    button()
+    view()
         .relative()
-        .h(px(height))
-        .rounded_full()
-        .disabled(move || disabled_prop.get())
-        .disabled_style(|s| s.opacity(0.48))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-        .hover(|s| s.opacity(0.98))
-        .on_press_down(move || {
+        .bind_translate_x(&rubber_x)
+        .bind_translate_y(&rubber_y)
+        .bind_transform(TransformKind::ScaleX, &scale_x)
+        .bind_transform(TransformKind::ScaleY, &scale_y)
+        .pan_values(Some(&pull_x), Some(&pull_y))
+        .pan_enabled(move || !disabled_prop.get())
+        .on_mouse_enter(move |_: &MouseEvent| {
             hovered.set(true);
-            pressed.set(true);
+            if !pressed.get_untracked() {
+                animate_spring(&scale_x, 1.045, springs::HOVER_X, None);
+                animate_spring(&scale_y, 1.032, springs::HOVER_Y, None);
+            }
         })
-        .on_press_up(move || {
-            pressed.set(false);
+        .on_mouse_leave(move |_: &MouseEvent| {
             hovered.set(false);
+            if !pressed.get_untracked() {
+                animate_spring(&scale_x, 1.0, springs::HOVER_X, None);
+                animate_spring(&scale_y, 1.0, springs::HOVER_Y, None);
+            }
         })
-        .on_press(move || {
+        .on_pan_start(move |_: &PanEvent| {
+            pressed.set(true);
+            animate_spring(&scale_x, 1.09, springs::PRESS, None);
+            animate_spring(&scale_y, 0.96, springs::PRESS, None);
+            animate_spring(&glow_av, 1.5, springs::PRESS, None);
+        })
+        .on_pan_end(move |ev: &PanEvent| {
             pressed.set(false);
-            cx.emit(GlassButtonEvent::Press);
+            animate_spring(&pull_x, 0.0, springs::PRESS, Some(ev.velocity_x * 0.15));
+            animate_spring(&pull_y, 0.0, springs::PRESS, Some(ev.velocity_y * 0.15));
+            animate_spring(&scale_x, 1.0, springs::PRESS, None);
+            animate_spring(&scale_y, 1.0, springs::PRESS, None);
+            animate_spring(&glow_av, 0.0, springs::PRESS, None);
         })
-        .child(glass_shader_backdrop(cfg, dynamic))
         .child(
-            view()
-                .h_full()
-                .px(px(pad_x))
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .child(when(
-                    move || !icon_end && icon_prop.get().is_some(),
-                    move || {
-                        icon_prop
-                            .get()
-                            .map(|ic| glass_icon(ic, icon_sz).into_element())
-                            .unwrap_or_else(|| view().into_element())
+            button()
+                .relative()
+                .h(px(height))
+                .rounded_full()
+                .disabled(move || disabled_prop.get())
+                .disabled_style(|s| s.opacity(0.48))
+                .focus_visible(|s| {
+                    s.outline(px(2.0))
+                        .outline_offset(px(2.0))
+                        .outline_color(move || theme().ring)
+                })
+                .on_press_down(move || {
+                    pressed.set(true);
+                    animate_spring(&scale_x, 1.085, springs::PRESS, None);
+                    animate_spring(&scale_y, 1.075, springs::PRESS, None);
+                    animate_spring(&glow_av, 1.75, springs::PRESS, None);
+                })
+                .on_press_up(move || {
+                    pressed.set(false);
+                    let target = if hovered.get_untracked() { 1.04 } else { 1.0 };
+                    animate_spring(&scale_x, target, springs::PRESS, None);
+                    animate_spring(&scale_y, target, springs::PRESS, None);
+                    animate_spring(&glow_av, 0.0, springs::PRESS, None);
+                })
+                .on_press(move || {
+                    pressed.set(false);
+                    animate_spring(&glow_av, 0.0, springs::PRESS, None);
+                    cx.emit(GlassButtonEvent::Press);
+                })
+                .child(glass_shader_backdrop_animated(
+                    cfg,
+                    dynamic,
+                    GlassAnimatedUniforms {
+                        glow: Some(glow_av),
+                        ..GlassAnimatedUniforms::default()
                     },
                 ))
                 .child(
-                    text(move || label_prop.get())
-                        .text_size(px(font_sz))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || theme().foreground),
-                )
-                .child(when(
-                    move || icon_end && icon_prop.get().is_some(),
-                    move || {
-                        icon_prop
-                            .get()
-                            .map(|ic| glass_icon(ic, icon_sz).into_element())
-                            .unwrap_or_else(|| view().into_element())
-                    },
-                ))
-                .child(props.children),
+                    view()
+                        .h_full()
+                        .px(px(pad_x))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .child(when(
+                            move || !icon_end && icon_prop.get().is_some(),
+                            move || {
+                                icon_prop
+                                    .get()
+                                    .map(|ic| glass_icon(ic, icon_sz).into_element())
+                                    .unwrap_or_else(|| view().into_element())
+                            },
+                        ))
+                        .child(
+                            text(move || label_prop.get())
+                                .text_size(px(font_sz))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground),
+                        )
+                        .child(when(
+                            move || icon_end && icon_prop.get().is_some(),
+                            move || {
+                                icon_prop
+                                    .get()
+                                    .map(|ic| glass_icon(ic, icon_sz).into_element())
+                                    .unwrap_or_else(|| view().into_element())
+                            },
+                        ))
+                        .child(props.children),
+                ),
         )
 }
 
