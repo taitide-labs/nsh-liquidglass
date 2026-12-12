@@ -52,6 +52,9 @@ pub struct GlassSweepProps {
     /// Duration of the wave sweep in milliseconds (`900.0` default).
     #[prop(default = 900.0)]
     pub duration_ms: Prop<f32>,
+    /// Use upstream payment green wave palette (`#009646`, `#35ba00`, `#8ceb5a`).
+    #[prop(default = false)]
+    pub green: Prop<bool>,
 }
 
 /// Events emitted by [`GlassSweep`].
@@ -68,6 +71,7 @@ pub fn GlassSweep(props: GlassSweepProps, cx: Scope<GlassSweepEvent>) -> impl In
     let progress = props.progress;
     let direction = props.direction;
     let duration_ms = props.duration_ms.get_untracked().max(120.0);
+    let use_green = props.green.get_untracked();
     let wave_av = animated_value(0.0);
 
     when(
@@ -100,13 +104,21 @@ pub fn GlassSweep(props: GlassSweepProps, cx: Scope<GlassSweepEvent>) -> impl In
                             [d[0], d[1], progress.get().clamp(0.0, 1.0), 0.28]
                         })
                         .uniform("palette_a", move || {
-                            if dark() {
+                            if use_green {
+                                [0.16_f32, 0.72, 0.24, 1.0]
+                            } else if dark() {
                                 [0.18_f32, 0.28, 0.48, 1.0]
                             } else {
                                 [0.76_f32, 0.86, 0.98, 1.0]
                             }
                         })
-                        .uniform("palette_b", [0.22_f32, 0.30, 0.42, 0.90])
+                        .uniform("palette_b", move || {
+                            if use_green {
+                                [0.18_f32, 0.36, 0.14, 0.95]
+                            } else {
+                                [0.22_f32, 0.30, 0.42, 0.90]
+                            }
+                        })
                         .uniform("progress", &wave_av)
                         .into_element()
                 })

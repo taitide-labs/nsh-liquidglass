@@ -233,6 +233,8 @@ pub struct GlassDynamicState {
     pub frost_override: Option<f32>,
     /// Dynamic body horizontal shift override.
     pub body_x_override: Option<f32>,
+    /// Dynamic RGB tint override (for state-driven color morphs such as Pay -> Green).
+    pub tint_override: Option<[f32; 3]>,
     /// Cursor-aimed rim light direction `(dx, dy)` and lean mix (`0..=1`).
     pub light_aim: [f32; 3],
 }
@@ -250,6 +252,7 @@ impl Default for GlassDynamicState {
             blob_shape: [0.0; 4],
             frost_override: None,
             body_x_override: None,
+            tint_override: None,
             light_aim: [0.85, -0.52, 0.0],
         }
     }
@@ -383,18 +386,15 @@ pub fn glass_shader_backdrop_animated(
             vec4_uniform([pal.surface[0], pal.surface[1], pal.surface[2], textured])
         })
         .uniform("tint", move || {
-            let pal = current_palette();
-            let rgb = config.tint_rgb.unwrap_or(pal.frost_center);
+            let rgb = dynamic()
+                .tint_override
+                .or(config.tint_rgb)
+                .unwrap_or(current_palette().frost_center);
             vec4_uniform([rgb[0], rgb[1], rgb[2], config.edge_clear])
         })
         .uniform("border", move || {
-            let pal = current_palette();
-            vec4_uniform([
-                pal.border[0],
-                pal.border[1],
-                pal.border[2],
-                pal.border_alpha,
-            ])
+            let p = current_palette();
+            vec4_uniform([p.border[0], p.border[1], p.border[2], p.border_alpha])
         })
         .uniform("border_dim", move || {
             let dyn_s = dynamic();

@@ -8,7 +8,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use crate::icon::{GlassIcon, glass_icon};
+use crate::icon::{GlassIcon, glass_icon, glass_icon_colored};
 use crate::layer::{
     GlassAnimatedUniforms, GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop_animated,
 };
@@ -55,6 +55,12 @@ pub struct GlassActionButtonProps {
     /// Optional trailing droplet icon (`ArrowRight` default).
     #[prop(default = GlassIcon::ArrowRight)]
     pub icon: Prop<GlassIcon>,
+    /// High-contrast inverted dark/light tinted glass (`Pay now` style).
+    #[prop(default = false)]
+    pub dark_tint: Prop<bool>,
+    /// Turn `#30d158` green on success (`Pay now -> Paid` style).
+    #[prop(default = false)]
+    pub success_green: Prop<bool>,
 }
 
 /// Events emitted by [`GlassActionButton`].
@@ -101,19 +107,34 @@ pub fn GlassActionButton(
         Animation::spring(&scale_av, 1.0, springs::PRESS.to_nsh_spring(None)),
     ]);
 
+    let dark_tint = props.dark_tint.get_untracked();
+    let success_green = props.success_green.get_untracked();
     let material = props.material.get_untracked();
     let mut cfg = match material {
         GlassMaterial::Clear => GlassSurfaceConfig::clear_pill(),
-        GlassMaterial::Tinted => GlassSurfaceConfig::tinted_pill(0.6),
+        GlassMaterial::Tinted => GlassSurfaceConfig::tinted_pill(0.92),
     };
     cfg.overflow = height * 1.65;
 
     let dynamic = move || {
         let half_w = pill_w.get() * 0.5;
         let drop_x = half_w + drop_gap + drop_r;
+        let st = current_state();
+        let tint_override = if success_green && st == GlassActionState::Success {
+            Some([0.188, 0.820, 0.345])
+        } else if dark_tint {
+            if dark() {
+                Some([0.96, 0.96, 0.97])
+            } else {
+                Some([0.09, 0.09, 0.10])
+            }
+        } else {
+            None
+        };
         GlassDynamicState {
             glow: [0.0, 0.0, height * 1.9, 0.0],
             drop0: [drop_x, 0.0, drop_r, 8.5],
+            tint_override,
             ..GlassDynamicState::default()
         }
     };
@@ -234,11 +255,31 @@ pub fn GlassActionButton(
                             })
                             .text_size(px(font_sz))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(move || theme().foreground),
+                            .text_color(move || {
+                                let st = current_state();
+                                if success_green && st == GlassActionState::Success {
+                                    hsla(0.0, 0.0, 0.06, 1.0)
+                                } else if dark_tint {
+                                    if dark() {
+                                        hsla(0.0, 0.0, 0.08, 1.0)
+                                    } else {
+                                        hsla(0.0, 0.0, 1.0, 0.98)
+                                    }
+                                } else {
+                                    color(theme().foreground)
+                                }
+                            }),
                         )
                         .child(when(
                             move || current_state() == GlassActionState::Success,
-                            move || glass_icon(GlassIcon::Check, 15.0),
+                            move || {
+                                if success_green {
+                                    glass_icon_colored(GlassIcon::Check, 15.0, "#111111")
+                                        .into_element()
+                                } else {
+                                    glass_icon(GlassIcon::Check, 15.0).into_element()
+                                }
+                            },
                         )),
                 ),
         )
@@ -258,7 +299,14 @@ pub fn GlassActionButton(
                         current_state() == GlassActionState::Idle
                             || current_state() == GlassActionState::Error
                     },
-                    move || glass_icon(icon_val, 15.0),
+                    move || {
+                        if dark_tint {
+                            let hex = if dark() { "#171717" } else { "#ffffff" };
+                            glass_icon_colored(icon_val, 15.0, hex).into_element()
+                        } else {
+                            glass_icon(icon_val, 15.0).into_element()
+                        }
+                    },
                 )),
         )
 }
