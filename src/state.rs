@@ -3,11 +3,18 @@
 use nsh_core::prelude::*;
 
 /// Bridges an optional controlled [`Prop`] with an internal uncontrolled [`Signal`].
-#[derive(Clone, Copy)]
 pub struct Controllable<T: Clone + PartialEq + 'static> {
     controlled: Prop<Option<T>>,
     internal: Signal<T>,
 }
+
+impl<T: Clone + PartialEq + 'static> Clone for Controllable<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Copy for Controllable<T> {}
 
 impl<T: Clone + PartialEq + 'static> Controllable<T> {
     /// Creates a controllable state seeded from `default_value`.
