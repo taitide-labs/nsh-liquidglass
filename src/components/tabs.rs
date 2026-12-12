@@ -105,7 +105,6 @@ pub fn GlassTabs(props: GlassTabsProps, cx: Scope<GlassTabsEvent>) -> impl IntoE
             button()
                 .relative()
                 .h(px(h))
-                .px(px(pad_x))
                 .items_center()
                 .justify_center()
                 .rounded_full()
@@ -123,16 +122,18 @@ pub fn GlassTabs(props: GlassTabsProps, cx: Scope<GlassTabsEvent>) -> impl IntoE
                     move || glass_shader_backdrop(lens_cfg, dynamic),
                 ))
                 .child(
-                    text(opt.label)
-                        .text_size(px(font_sz))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || {
-                            if active.get() == opt_val_text {
-                                theme().foreground
-                            } else {
-                                theme().muted_foreground
-                            }
-                        }),
+                    view().px(px(pad_x)).items_center().justify_center().child(
+                        text(opt.label)
+                            .text_size(px(font_sz))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || {
+                                if active.get() == opt_val_text {
+                                    theme().foreground
+                                } else {
+                                    theme().muted_foreground
+                                }
+                            }),
+                    ),
                 )
         }))
 }

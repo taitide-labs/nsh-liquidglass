@@ -249,11 +249,14 @@ pub fn glass_shader_backdrop(
         return view().into_element();
     };
 
+    let ov = config.overflow.max(0.0);
     shader()
         .source(compiled)
         .absolute()
-        .inset_0()
-        .max_sample_offset(px(config.overflow))
+        .top(px(-ov))
+        .bottom(px(-ov))
+        .left(px(-ov))
+        .right(px(-ov))
         .pointer_events(PointerEvents::None)
         .uniform("shape", move || {
             let dyn_s = dynamic();
@@ -300,7 +303,7 @@ pub fn glass_shader_backdrop(
                 pal.shadow_strength * config.shadow_scale,
                 config.shadow_soft,
                 config.shadow_offset,
-                if config.shadow_flush { 1.0 } else { 0.0 },
+                ov,
             ])
         })
         .uniform("surface", move || {

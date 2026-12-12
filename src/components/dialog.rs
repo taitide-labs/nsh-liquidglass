@@ -74,75 +74,77 @@ pub fn GlassDialog(props: GlassDialogProps, cx: Scope<GlassDialogEvent>) -> impl
                         view()
                             .relative()
                             .w(px(340.0))
-                            .p_6()
                             .rounded(px(28.0))
-                            .border_1()
-                            .border_color(move || theme().border)
-                            .bg(move || theme().popover)
-                            .flex_col()
-                            .gap_3()
                             .child(glass_shader_backdrop(cfg, GlassDynamicState::default))
                             .child(
-                                text(move || title.get())
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(move || theme().foreground),
-                            )
-                            .child(when(
-                                move || desc.get().is_some(),
-                                move || {
-                                    text(move || desc.get().unwrap_or_default())
-                                        .text_sm()
-                                        .text_color(move || theme().muted_foreground)
-                                },
-                            ))
-                            .child(props.children)
-                            .child(
                                 view()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_end()
-                                    .gap_2()
-                                    .pt_2()
+                                    .p_6()
+                                    .flex_col()
+                                    .gap_3()
                                     .child(
-                                        button()
-                                            .h(px(38.0))
-                                            .px_4()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded_full()
-                                            .bg(move || theme().secondary)
-                                            .on_press(close)
-                                            .child(
-                                                text(move || cancel_label.get())
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(move || theme().foreground),
-                                            ),
+                                        text(move || title.get())
+                                            .text_lg()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(move || theme().foreground),
                                     )
+                                    .child(when(
+                                        move || desc.get().is_some(),
+                                        move || {
+                                            text(move || desc.get().unwrap_or_default())
+                                                .text_sm()
+                                                .text_color(move || theme().muted_foreground)
+                                        },
+                                    ))
+                                    .child(props.children)
                                     .child(
-                                        button()
-                                            .h(px(38.0))
-                                            .px_4()
+                                        view()
+                                            .flex_row()
                                             .items_center()
-                                            .justify_center()
-                                            .rounded_full()
-                                            .bg(move || {
-                                                if destructive {
-                                                    theme().destructive
-                                                } else {
-                                                    theme().primary
-                                                }
-                                            })
-                                            .on_press(move || {
-                                                cx.emit(GlassDialogEvent::Confirm);
-                                                close();
-                                            })
+                                            .justify_end()
+                                            .gap_2()
+                                            .pt_2()
                                             .child(
-                                                text(move || confirm_label.get())
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(move || theme().primary_foreground),
+                                                button()
+                                                    .h(px(38.0))
+                                                    .px_4()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded_full()
+                                                    .bg(move || theme().secondary)
+                                                    .on_press(close)
+                                                    .child(
+                                                        text(move || cancel_label.get())
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || theme().foreground),
+                                                    ),
+                                            )
+                                            .child(
+                                                button()
+                                                    .h(px(38.0))
+                                                    .px_4()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded_full()
+                                                    .bg(move || {
+                                                        if destructive {
+                                                            theme().destructive
+                                                        } else {
+                                                            theme().primary
+                                                        }
+                                                    })
+                                                    .on_press(move || {
+                                                        cx.emit(GlassDialogEvent::Confirm);
+                                                        close();
+                                                    })
+                                                    .child(
+                                                        text(move || confirm_label.get())
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || {
+                                                                theme().primary_foreground
+                                                            }),
+                                                    ),
                                             ),
                                     ),
                             ),

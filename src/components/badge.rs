@@ -35,26 +35,30 @@ pub fn GlassBadge(props: GlassBadgeProps) -> impl IntoElement {
     view()
         .relative()
         .h(px(30.0))
-        .px_3()
-        .flex_row()
-        .items_center()
-        .gap_2()
         .rounded_full()
         .child(glass_shader_backdrop(cfg, GlassDynamicState::default))
-        .child(when(
-            move || dot_prop.get().is_some(),
-            move || {
-                let c = dot_prop
-                    .get()
-                    .unwrap_or_else(|| hsla(142.0 / 360.0, 0.72, 0.45, 1.0));
-                view().w(px(7.0)).h(px(7.0)).rounded_full().bg(c)
-            },
-        ))
         .child(
-            text(move || label_prop.get())
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || theme().foreground),
+            view()
+                .h_full()
+                .px_3()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(when(
+                    move || dot_prop.get().is_some(),
+                    move || {
+                        let c = dot_prop
+                            .get()
+                            .unwrap_or_else(|| hsla(142.0 / 360.0, 0.72, 0.45, 1.0));
+                        view().w(px(7.0)).h(px(7.0)).rounded_full().bg(c)
+                    },
+                ))
+                .child(
+                    text(move || label_prop.get())
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground),
+                ),
         )
 }
 

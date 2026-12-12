@@ -124,51 +124,54 @@ pub fn GlassToaster(props: GlassToasterProps, cx: Scope<GlassToasterEvent>) -> i
                         let icon = toast_icon(toast.variant);
                         view()
                             .relative()
-                            .px_4()
-                            .py_3()
                             .rounded(px(20.0))
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
                             .child(glass_shader_backdrop(toast_cfg, GlassDynamicState::default))
                             .child(
                                 view()
+                                    .px_4()
+                                    .py_3()
                                     .flex_row()
                                     .items_center()
+                                    .justify_between()
                                     .gap_3()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(glass_icon(icon, 16.0))
                                     .child(
                                         view()
-                                            .flex_col()
-                                            .gap_0p5()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_3()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(glass_icon(icon, 16.0))
                                             .child(
-                                                text(toast.title)
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(move || theme().foreground),
-                                            )
-                                            .child(toast.description.map(|d| {
-                                                text(d)
-                                                    .text_xs()
-                                                    .text_color(move || theme().muted_foreground)
-                                            })),
+                                                view()
+                                                    .flex_col()
+                                                    .gap_0p5()
+                                                    .child(
+                                                        text(toast.title)
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || theme().foreground),
+                                                    )
+                                                    .child(toast.description.map(|d| {
+                                                        text(d).text_xs().text_color(move || {
+                                                            theme().muted_foreground
+                                                        })
+                                                    })),
+                                            ),
+                                    )
+                                    .child(
+                                        button()
+                                            .w(px(26.0))
+                                            .h(px(26.0))
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .accessibility_label("Dismiss toast")
+                                            .on_press(move || {
+                                                cx.emit(GlassToasterEvent::Dismiss(id.clone()))
+                                            })
+                                            .child(glass_icon(GlassIcon::Close, 13.0)),
                                     ),
-                            )
-                            .child(
-                                button()
-                                    .w(px(26.0))
-                                    .h(px(26.0))
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .accessibility_label("Dismiss toast")
-                                    .on_press(move || {
-                                        cx.emit(GlassToasterEvent::Dismiss(id.clone()))
-                                    })
-                                    .child(glass_icon(GlassIcon::Close, 13.0)),
                             )
                     }))
             },

@@ -118,32 +118,36 @@ pub fn GlassSelect(props: GlassSelectProps, cx: Scope<GlassSelectEvent>) -> impl
                 .relative()
                 .h(px(40.0))
                 .min_w(px(188.0))
-                .px_4()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_3()
                 .rounded_full()
                 .child(glass_shader_backdrop(
                     trigger_cfg,
                     GlassDynamicState::default,
                 ))
                 .child(
-                    text(move || {
-                        let current = selected.get();
-                        if current.is_empty() {
-                            return placeholder.get();
-                        }
-                        label_lookup
-                            .iter()
-                            .find(|o| o.value == current)
-                            .map(|o| o.label.clone())
-                            .unwrap_or(current)
-                    })
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(move || theme().foreground),
-                )
-                .child(glass_icon(GlassIcon::ChevronDown, 14.0)),
+                    view()
+                        .h_full()
+                        .px_4()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            text(move || {
+                                let current = selected.get();
+                                if current.is_empty() {
+                                    return placeholder.get();
+                                }
+                                label_lookup
+                                    .iter()
+                                    .find(|o| o.value == current)
+                                    .map(|o| o.label.clone())
+                                    .unwrap_or(current)
+                            })
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().foreground),
+                        )
+                        .child(glass_icon(GlassIcon::ChevronDown, 14.0)),
+                ),
         )
 }

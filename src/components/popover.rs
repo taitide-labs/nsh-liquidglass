@@ -53,56 +53,60 @@ pub fn GlassPopover(props: GlassPopoverProps, cx: Scope<GlassPopoverEvent>) -> i
                 cx.emit(GlassPopoverEvent::OpenChange(applied));
             }
         })
-        .popup_style(|s| s.rounded(px(20.0)).shadow_lg())
+        .popup_style(|s| s.rounded(px(20.0)))
         .trigger(
             view()
                 .relative()
                 .h(px(40.0))
-                .px_4()
-                .flex_row()
-                .items_center()
-                .justify_center()
                 .rounded_full()
                 .child(glass_shader_backdrop(
                     trigger_cfg,
                     GlassDynamicState::default,
                 ))
                 .child(
-                    text(move || trigger_label.get())
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .h_full()
+                        .px_4()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            text(move || trigger_label.get())
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground),
+                        ),
                 ),
         )
         .child(
             view()
                 .relative()
                 .w(px(280.0))
-                .p_4()
                 .rounded(px(20.0))
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().popover)
-                .flex_col()
-                .gap_2()
                 .child(glass_shader_backdrop(card_cfg, GlassDynamicState::default))
-                .child(when(
-                    move || title_prop.get().is_some(),
-                    move || {
-                        text(move || title_prop.get().unwrap_or_default())
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || theme().foreground)
-                    },
-                ))
-                .child(when(
-                    move || desc_prop.get().is_some(),
-                    move || {
-                        text(move || desc_prop.get().unwrap_or_default())
-                            .text_xs()
-                            .text_color(move || theme().muted_foreground)
-                    },
-                ))
-                .child(props.children),
+                .child(
+                    view()
+                        .p_4()
+                        .flex_col()
+                        .gap_2()
+                        .child(when(
+                            move || title_prop.get().is_some(),
+                            move || {
+                                text(move || title_prop.get().unwrap_or_default())
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(move || theme().foreground)
+                            },
+                        ))
+                        .child(when(
+                            move || desc_prop.get().is_some(),
+                            move || {
+                                text(move || desc_prop.get().unwrap_or_default())
+                                    .text_xs()
+                                    .text_color(move || theme().muted_foreground)
+                            },
+                        ))
+                        .child(props.children),
+                ),
         )
 }

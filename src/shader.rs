@@ -95,8 +95,8 @@ fn bevel_height(p: vec2f, half: vec2f, bevel: f32) -> f32 {
     return sqrt(max(1.0 - omt * omt, 0.0));
 }
 
-fn sample_bg(local_pt: vec2f, half: vec2f) -> vec3f {
-    let uv = (local_pt + half) / max(nsh.size, vec2f(1e-4));
+fn sample_bg(local_pt: vec2f, canvas_half: vec2f) -> vec3f {
+    let uv = (local_pt + canvas_half) / max(nsh.size, vec2f(1e-4));
     let c = sample_backdrop(uv);
     return c.rgb + (1.0 - c.a) * uniforms.surface.rgb;
 }
@@ -114,7 +114,7 @@ fn radial_bend(q: vec2f, d: f32, half: vec2f) -> vec2f {
     return -c / max(length(c), 1e-4) * k * pull;
 }
 
-fn frosted_spiral(center_pt: vec2f, half: vec2f, sigma: f32) -> vec3f {
+fn frosted_spiral(center_pt: vec2f, canvas_half: vec2f, sigma: f32) -> vec3f {
     var sum = vec3f(0.0);
     var total = 0.0;
     let inv_two_s2 = -0.5 / max(sigma * sigma, 1e-3);
@@ -124,13 +124,13 @@ fn frosted_spiral(center_pt: vec2f, half: vec2f, sigma: f32) -> vec3f {
         let a = f * 2.39996323;
         let w = exp(r * r * inv_two_s2);
         let offset = vec2f(cos(a), sin(a)) * r;
-        sum = sum + sample_bg(center_pt + offset, half) * w;
+        sum = sum + sample_bg(center_pt + offset, canvas_half) * w;
         total = total + w;
     }
     return sum / max(total, 1e-4);
 }
 
-fn frosted_radial(q: vec2f, dq: f32, half: vec2f, sigma: f32) -> vec3f {
+fn frosted_radial(q: vec2f, dq: f32, half: vec2f, canvas_half: vec2f, sigma: f32) -> vec3f {
     var sum = vec3f(0.0);
     var total = 0.0;
     let inv_two_s2 = -0.5 / max(sigma * sigma, 1e-3);
@@ -141,13 +141,13 @@ fn frosted_radial(q: vec2f, dq: f32, half: vec2f, sigma: f32) -> vec3f {
         let t = q + vec2f(cos(a), sin(a)) * r;
         let dt = body_sdf(t, half);
         let w = exp(r * r * inv_two_s2) * step(dt, 0.0);
-        sum = sum + sample_bg(t + radial_bend(t, dt, half), half) * w;
+        sum = sum + sample_bg(t + radial_bend(t, dt, half), canvas_half) * w;
         total = total + w;
     }
     if (total > 1e-4) {
         return sum / total;
     }
-    return sample_bg(q + radial_bend(q, dq, half), half);
+    return sample_bg(q + radial_bend(q, dq, half), canvas_half);
 }
 
 fn bent_rgb(base_pt: vec2f, bend: vec2f, split: f32, half: vec2f) -> vec3f {
@@ -174,10 +174,13 @@ fn bezel_seven_tap(base_pt: vec2f, spread: vec2f, half: vec2f) -> vec3f {
 
 fn shade(uv: vec2f) -> vec4f {
     let size = max(nsh.size, vec2f(1.0));
-    let half = size * 0.5;
+    let canvas_half = size * 0.5;
+    let ov = max(uniforms.shadow.w, 0.0);
+    let glass_size = max(size - vec2f(2.0 * ov), vec2f(2.0));
+    let half = glass_size * 0.5;
     let pt = uv * size;
-    let local = pt - half;
-    let scale = max(min(size.x, size.y) / 120.0, 0.25);
+    let local = pt - canvas_half;
+    let scale = max(min(glass_size.x, glass_size.y) / 120.0, 0.25);
     let device_px = 1.0 / max(nsh.scale, 1.0);
     let bevel = max(uniforms.shape.y, 1.0);
 
@@ -186,15 +189,14 @@ fn shade(uv: vec2f) -> vec4f {
     let nx = (local.x - uniforms.shape.z) / max(half.x, 1.0);
 
     let v_fade = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
-    let outside = mix(smoothstep(-4.0 * scale, 14.0 * scale, dist), 1.0, uniforms.shadow.w);
+    let outside = smoothstep(-4.0 * scale, 14.0 * scale, dist);
     let sh_soft = max(uniforms.shadow.y, 1.0);
     let sh_off = uniforms.shadow.z;
     let near_sh = 1.0 - smoothstep(-6.0 * scale, sh_soft, body_sdf(local - vec2f(0.0, sh_off), half));
     let far_sh = 1.0 - smoothstep(-10.0 * scale, sh_soft * 1.5, body_sdf(local - vec2f(0.0, sh_off * 1.6), half));
-    let ov = max(nsh.overflow, 1.0);
-    let edge_dist_x = min(pt.x + ov, size.x + ov - pt.x);
-    let edge_dist_y = min(pt.y + ov, size.y + ov - pt.y);
-    let canvas_fade = smoothstep(0.0, min(14.0, ov), min(edge_dist_x, edge_dist_y));
+    let edge_dist_x = min(pt.x, size.x - pt.x);
+    let edge_dist_y = min(pt.y, size.y - pt.y);
+    let canvas_fade = smoothstep(0.0, max(min(12.0, ov), 1.0), min(edge_dist_x, edge_dist_y));
     let sh = clamp((near_sh + far_sh) * uniforms.shadow.x * v_fade * outside, 0.0, 0.85) * canvas_fade;
     let outside_col = vec4f(0.0, 0.0, 0.0, 1.0 - dim1(1.0 - sh));
 
@@ -230,37 +232,37 @@ fn shade(uv: vec2f) -> vec4f {
         let base_pt = vec2f(uniforms.shape.z, 0.0) + (local - vec2f(uniforms.shape.z, 0.0)) / zoom - dir * pull;
         let spread = dir * pull * uniforms.optics.z;
         if (frost_blur > 0.0) {
-            glass = frosted_spiral(base_pt, half, frost_blur);
+            glass = frosted_spiral(base_pt, canvas_half, frost_blur);
         } else if (dot(spread, spread) >= 0.04) {
-            glass = bezel_seven_tap(base_pt, spread, half);
+            glass = bezel_seven_tap(base_pt, spread, canvas_half);
         } else {
-            glass = sample_bg(base_pt, half);
+            glass = sample_bg(base_pt, canvas_half);
         }
     } else if (textured > 0.5 && mode >= 1.5) {
         if (frost_blur > 0.0) {
-            let fr = frosted_radial(local, dist, half, frost_blur);
+            let fr = frosted_radial(local, dist, half, canvas_half, frost_blur);
             if (frost_mix < 0.999) {
-                let sharp = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, half);
+                let sharp = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, canvas_half);
                 glass = mix(sharp, fr, frost_mix);
             } else {
                 glass = fr;
             }
         } else {
-            glass = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, half);
+            glass = bent_rgb(local, radial_bend(local, dist, half), uniforms.optics.z * 0.35, canvas_half);
         }
     } else if (textured > 0.5) {
         let magnified = local / (uniforms.optics.y * h + 1.0);
         let bend = -dir * uniforms.optics.x * pow(edge, bend_curve);
         let split = uniforms.optics.z * 0.35;
         if (frost_blur > 0.0) {
-            let fr = frosted_spiral(magnified + bend, half, frost_blur);
+            let fr = frosted_spiral(magnified + bend, canvas_half, frost_blur);
             if (frost_mix < 0.999) {
-                glass = mix(bent_rgb(magnified, bend, split, half), fr, frost_mix);
+                glass = mix(bent_rgb(magnified, bend, split, canvas_half), fr, frost_mix);
             } else {
                 glass = fr;
             }
         } else {
-            glass = bent_rgb(magnified, bend, split, half);
+            glass = bent_rgb(magnified, bend, split, canvas_half);
         }
     } else {
         glass = mix(uniforms.surface.rgb, uniforms.tint.rgb, 1.0 - edge * uniforms.tint.w);

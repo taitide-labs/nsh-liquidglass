@@ -104,21 +104,25 @@ pub fn GlassMenu(props: GlassMenuProps, cx: Scope<GlassMenuEvent>) -> impl IntoE
             view()
                 .relative()
                 .h(px(40.0))
-                .px_4()
-                .flex_row()
-                .items_center()
-                .gap_2()
                 .rounded_full()
                 .child(glass_shader_backdrop(
                     trigger_cfg,
                     GlassDynamicState::default,
                 ))
-                .child(glass_icon(GlassIcon::Menu, 15.0))
                 .child(
-                    text(move || trigger_label.get())
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .h_full()
+                        .px_4()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(glass_icon(GlassIcon::Menu, 15.0))
+                        .child(
+                            text(move || trigger_label.get())
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground),
+                        ),
                 ),
         );
 

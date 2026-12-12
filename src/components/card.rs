@@ -51,7 +51,6 @@ pub fn GlassCard(props: GlassCardProps) -> impl IntoElement {
     view()
         .relative()
         .rounded(px(radius))
-        .p_5()
         .child(glass_shader_backdrop(cfg, dynamic))
-        .child(view().relative().child(props.children))
+        .child(view().relative().p_5().child(props.children))
 }

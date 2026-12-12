@@ -69,31 +69,35 @@ pub fn GlassCarousel(props: GlassCarouselProps, cx: Scope<GlassCarouselEvent>) -
                 .relative()
                 .w_full()
                 .h(px(164.0))
-                .p_6()
                 .rounded(px(24.0))
-                .flex_col()
-                .justify_between()
                 .child(glass_shader_backdrop(card_cfg, GlassDynamicState::default))
                 .child(
-                    text(move || {
-                        slides_title
-                            .get(active.get())
-                            .map(|s| s.title.clone())
-                            .unwrap_or_default()
-                    })
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || theme().foreground),
-                )
-                .child(
-                    text(move || {
-                        slides_sub
-                            .get(active.get())
-                            .map(|s| s.subtitle.clone())
-                            .unwrap_or_default()
-                    })
-                    .text_sm()
-                    .text_color(move || theme().muted_foreground),
+                    view()
+                        .h_full()
+                        .p_6()
+                        .flex_col()
+                        .justify_between()
+                        .child(
+                            text(move || {
+                                slides_title
+                                    .get(active.get())
+                                    .map(|s| s.title.clone())
+                                    .unwrap_or_default()
+                            })
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(move || theme().foreground),
+                        )
+                        .child(
+                            text(move || {
+                                slides_sub
+                                    .get(active.get())
+                                    .map(|s| s.subtitle.clone())
+                                    .unwrap_or_default()
+                            })
+                            .text_sm()
+                            .text_color(move || theme().muted_foreground),
+                        ),
                 ),
         )
         .child(
