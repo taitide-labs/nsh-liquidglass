@@ -1,10 +1,11 @@
-//! `GlassSelect` — Liquid Glass select built on `nsh_base::select` with frosted popup.
+//! `GlassSelect` — 100% Liquid Glass select with a clear glass trigger and WGSL frosted popup.
 
-use nsh_base::{SelectEntry, SelectItem, select, theme};
+use nsh_base::{PopoverEvent, button, popover, theme};
 use nsh_core::prelude::*;
 
 use crate::icon::{GlassIcon, glass_icon};
 use crate::layer::{GlassDynamicState, GlassSurfaceConfig, glass_shader_backdrop};
+use crate::physics::{animate_spring, springs};
 use crate::state::Controllable;
 
 /// Option entry for [`GlassSelect`].
@@ -26,6 +27,13 @@ impl GlassSelectOption {
             label: label.into(),
             disabled: false,
         }
+    }
+
+    /// Marks this option as disabled.
+    #[must_use]
+    pub const fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
     }
 }
 
@@ -57,7 +65,7 @@ pub enum GlassSelectEvent {
     ValueChange(SharedString),
 }
 
-/// Select control with a clear Liquid Glass trigger and frosted popup list.
+/// Select control rendered 100% with Liquid Glass WGSL surfaces (never native AppKit menus).
 #[component]
 pub fn GlassSelect(props: GlassSelectProps, cx: Scope<GlassSelectEvent>) -> impl IntoElement {
     let opts = props.options.get_untracked();
@@ -66,59 +74,77 @@ pub fn GlassSelect(props: GlassSelectProps, cx: Scope<GlassSelectEvent>) -> impl
     let placeholder = props.placeholder;
     let aria_label = props.label;
     let disabled_prop = props.disabled;
+    let open = signal(false);
 
-    let base_items: Vec<SelectItem> = opts
-        .iter()
-        .map(|o| SelectItem::new(o.value.clone(), o.label.clone()).disabled(o.disabled))
-        .collect();
-    let label_lookup = opts;
-
+    let popup_scale = animated_value(0.94);
     let trigger_cfg = GlassSurfaceConfig::clear_pill();
+    let popup_cfg = GlassSurfaceConfig::frosted_card(20.0, 5.0, 0.72);
+    let label_lookup = opts.clone();
 
-    select()
-        .items(base_items)
-        .value(move || {
-            let v = selected.get();
-            if v.is_empty() { None } else { Some(v) }
-        })
-        .disabled(move || disabled_prop.get())
-        .accessibility_label(move || aria_label.get())
-        .offset(px(8.0))
-        .on_change(move |next: &Option<SharedString>| {
-            if let Some(val) = next {
-                let applied = selected.set(val.clone());
+    let list_items = opts.into_iter().map(move |opt| {
+        let opt_val = opt.value.clone();
+        let opt_val_sel = opt.value.clone();
+        let is_disabled = opt.disabled;
+        button()
+            .w_full()
+            .px_3()
+            .py_2()
+            .rounded_xl()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .disabled(is_disabled)
+            .disabled_style(|s| s.opacity(0.42))
+            .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+            .hover(|s| {
+                s.bg(move || {
+                    if dark() {
+                        hsla(0.0, 0.0, 1.0, 0.10)
+                    } else {
+                        hsla(0.0, 0.0, 0.0, 0.06)
+                    }
+                })
+            })
+            .on_press(move || {
+                let applied = selected.set(opt_val.clone());
+                open.set(false);
                 cx.emit(GlassSelectEvent::ValueChange(applied));
+            })
+            .child(
+                text(opt.label)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || theme().foreground),
+            )
+            .child(when(
+                move || selected.get() == opt_val_sel,
+                || glass_icon(GlassIcon::Check, 14.0),
+            ))
+    });
+
+    popover()
+        .open(move || open.get())
+        .on_open_change(move |ev: &PopoverEvent| {
+            if let PopoverEvent::OpenChange(next, _) = ev
+                && !disabled_prop.get_untracked()
+            {
+                open.set(*next);
+                if *next {
+                    popup_scale.set(0.92);
+                    animate_spring(&popup_scale, 1.0, springs::MORPH_OPEN, None);
+                }
             }
         })
-        .popup_style(|s| {
-            s.p_1p5()
-                .min_w(px(196.0))
-                .rounded(px(18.0))
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().popover)
-                .shadow_lg()
-        })
-        .item_class("rounded-xl focus:bg-accent selected:font-semibold disabled:opacity-45")
-        .render_item(|entry: &SelectEntry| {
-            view()
-                .px_3()
-                .py_2()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(entry.title.clone())
-                        .text_sm()
-                        .text_color(move || theme().foreground),
-                )
-        })
+        .offset(px(10.0))
+        .popup_style(|s| s.rounded(px(20.0)))
         .trigger(
             view()
                 .relative()
-                .h(px(40.0))
-                .min_w(px(188.0))
+                .h(px(42.0))
+                .min_w(px(210.0))
                 .rounded_full()
+                .label(move || aria_label.get())
                 .child(glass_shader_backdrop(
                     trigger_cfg,
                     GlassDynamicState::default,
@@ -149,5 +175,14 @@ pub fn GlassSelect(props: GlassSelectProps, cx: Scope<GlassSelectEvent>) -> impl
                         )
                         .child(glass_icon(GlassIcon::ChevronDown, 14.0)),
                 ),
+        )
+        .child(
+            view()
+                .relative()
+                .min_w(px(220.0))
+                .rounded(px(20.0))
+                .bind_scale(&popup_scale)
+                .child(glass_shader_backdrop(popup_cfg, GlassDynamicState::default))
+                .child(view().p_1p5().flex_col().gap_0p5().children(list_items)),
         )
 }
