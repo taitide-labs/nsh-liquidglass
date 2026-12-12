@@ -634,7 +634,7 @@ fn right_rail() -> impl IntoElement {
                         .text_color(move || theme().muted_foreground),
                 )
                 .child(
-                    text("288B WGSL uniforms")
+                    text("304B WGSL uniforms")
                         .text_xs()
                         .text_color(move || theme().muted_foreground),
                 )
